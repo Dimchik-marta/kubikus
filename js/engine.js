@@ -24,6 +24,11 @@ export class Studio {
     this.tool = 'build';
     this.rot = 0;
     this.held = null;
+    this.hiddenUid = null;
+    this.selUid = null;
+    this.hoverEntry = null;
+    this.drag = null;
+    this.paintColor = 'red';
     this.hover = null;
     this.interactive = true;
     this.boardOptions = { grid: true, studs: true };
@@ -253,6 +258,53 @@ export class Studio {
       emissive: 0xff3030, emissiveIntensity: 0.3, depthWrite: false,
     });
     this.ghostLineMat = new THREE.LineBasicMaterial({ color: 0xbfe0ff, transparent: true, opacity: 0.85, depthWrite: false });
+
+    // Подсветка клетки под курсором: видно, в какую клетку встанет угол детали.
+    this.cellCursor = new THREE.Mesh(
+      new THREE.PlaneGeometry(0.94, 0.94),
+      new THREE.MeshBasicMaterial({ color: 0x9fd8ff, transparent: true, opacity: 0.3, depthWrite: false }),
+    );
+    this.cellCursor.rotation.x = -Math.PI / 2;
+    this.cellCursor.visible = false;
+    this.cellCursor.renderOrder = 4;
+    this.scene.add(this.cellCursor);
+
+    this.outlineGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+    this.hoverOutline = this._makeOutline(0x9fd8ff);
+    this.pickOutline = this._makeOutline(0xffd166);
+  }
+
+  _makeOutline(color) {
+    const line = new THREE.LineSegments(this.outlineGeo, new THREE.LineBasicMaterial({
+      color, transparent: true, opacity: 0.95, depthTest: false,
+    }));
+    line.visible = false;
+    line.renderOrder = 9;
+    this.scene.add(line);
+    return line;
+  }
+
+  _outlineTo(line, brick) {
+    if (!line) return;
+    if (!brick) { line.visible = false; return; }
+    const f = footprint(brick);
+    const N = this.field;
+    line.position.set(brick.x + f.w / 2 - N / 2, brick.level + f.h / 2, brick.z + f.d / 2 - N / 2);
+    line.scale.set(f.w + 0.14, f.h + 0.14, f.d + 0.14);
+    line.visible = true;
+  }
+
+  selectBrick(uid) {
+    this.selUid = uid || null;
+    const brick = uid ? this.bricks.find((b) => b.uid === uid) : null;
+    this._outlineTo(this.pickOutline, brick);
+  }
+
+  _outlineColorForTool() {
+    if (this.tool === 'paint') return this._color(this.paintColor).getHex();
+    if (this.tool === 'erase') return 0xff6b7a;
+    if (this.tool === 'move') return 0xffd166;
+    return 0x9fd8ff;
   }
 
   /* ------------------------------------------------------------ модель */
@@ -266,6 +318,8 @@ export class Studio {
     this.bricks = bricks;
     this.occ = buildOccupancy(bricks, this.field);
     this._sync();
+    if (this.selUid && !bricks.some((b) => b.uid === this.selUid)) this.selectBrick(null);
+    else if (this.selUid) this.selectBrick(this.selUid);
   }
 
   setPaletteCounts(counts) {
@@ -343,6 +397,7 @@ export class Studio {
     const N = this.field;
 
     for (const b of this.bricks) {
+      if (b.uid === this.hiddenUid) continue;
       const item = ITEM_MAP[b.type];
       if (!item) continue;
       const bucket = this._bucketFor(b.type);
@@ -433,12 +488,14 @@ export class Studio {
   setSelected(type, color) {
     const changed = !this.selected || this.selected.type !== type;
     this.selected = type ? { type, color } : null;
+    if (color) this.paintColor = color;
     if (changed) this._buildGhost();
     else if (color) this.ghostValidMaterial.color.set(COLOR_MAP[color]?.hex || '#ffffff');
     this.updateGhost();
   }
 
   setColor(color) {
+    this.paintColor = color;
     if (this.selected) this.selected.color = color;
     this.ghostValidMaterial.color.set(COLOR_MAP[color]?.hex || '#ffffff');
     this.ghostValidMaterial.emissive.set(COLOR_MAP[color]?.hex || '#ffffff');
@@ -487,13 +544,24 @@ export class Studio {
   }
 
   setTool(tool) {
-    this.tool = tool;
-    this.canvas.style.cursor = tool === 'build' ? 'crosshair' : 'pointer';
-    if (tool !== 'move' && this.held) {
+    if (tool !== 'move' && this.held?.lifted) {
+      this.held = null;
+      this.hiddenUid = null;
+      this._sync();
+    } else if (tool !== 'move' && this.held) {
       this.hooks.onCancelHeld?.(this.held);
       this.held = null;
     }
+    this.tool = tool;
+    this.drag = null;
+    this.canvas.style.cursor = tool === 'build' ? 'crosshair' : tool === 'paint' ? 'copy' : 'pointer';
+    this.hoverOutline.material.color.set(this._outlineColorForTool());
     this.updateGhost();
+    this._returnToRest();
+  }
+
+  _returnToRest() {
+    this.controls.enabled = true;
   }
 
   setRotation(rot) {
@@ -502,11 +570,15 @@ export class Studio {
   }
 
   setHeld(brick) {
-    this.held = brick;
+    const prev = this.hiddenUid;
+    this.held = brick || null;
+    this.hiddenUid = brick?.lifted ? brick.uid : null;
     if (brick) {
       this.setSelected(brick.type, brick.color);
-      this.rot = brick.rot || 0;
+      this.rot = ((brick.rot || 0) % 4 + 4) % 4;
+      this.selectBrick(null);
     }
+    if (prev !== this.hiddenUid) this._sync();
     this.updateGhost();
   }
 
@@ -515,6 +587,8 @@ export class Studio {
     if (!v) {
       this.hover = null;
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.cellCursor) this.cellCursor.visible = false;
+      this._outlineTo(this.hoverOutline, null);
     }
   }
 
@@ -524,11 +598,12 @@ export class Studio {
     if (key === 'studs' && this.boardStuds) this.boardStuds.visible = value;
   }
 
-  topAt(x, z) {
+  topAt(x, z, ignoreUid = null) {
     const list = this.occ.get(`${x},${z}`);
     if (!list) return 0;
     let top = 0;
     for (const b of list) {
+      if (ignoreUid && b.uid === ignoreUid) continue;
       const f = footprint(b);
       top = Math.max(top, b.level + f.h);
     }
@@ -558,21 +633,40 @@ export class Studio {
     this._onPointerDown = (e) => {
       this._pointer.down = { x: e.clientX, y: e.clientY, t: performance.now(), button: e.button };
       this._pointer.moved = 0;
+      if (e.button !== 0 || !this.interactive) return;
+      this._setNDC(e);
+      this._updateHover();
+      const entry = this.hover?.entry;
+      // Перетаскивание детали в инструменте «Двигать»: камера на время отпускается.
+      if (this.tool === 'move' && entry && !this.held) {
+        this.drag = { uid: entry.uid, lifted: false };
+        this.controls.enabled = false;
+      } else if (entry && (this.tool === 'paint' || this.tool === 'erase')) {
+        this.controls.enabled = false;
+      }
     };
     this._onPointerUp = (e) => {
       const down = this._pointer.down;
       this._pointer.down = null;
+      const drag = this.drag;
+      this.drag = null;
+      this.controls.enabled = true;
       if (!down) return;
       const dist = Math.hypot(e.clientX - down.x, e.clientY - down.y);
-      if (dist < 7 && performance.now() - down.t < 700) {
-        this._setNDC(e);
-        this._updateHover();
-        this._click(down.button);
+      this._setNDC(e);
+      this._updateHover();
+      const isDrag = dist > 7 || performance.now() - down.t > 700;
+      if (isDrag) {
+        if (drag?.lifted && this.held) this._dropHeld(this.hover);
+        return;
       }
+      this._click(down.button);
     };
     this._onPointerLeave = () => {
       this.hover = null;
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.cellCursor) this.cellCursor.visible = false;
+      this._outlineTo(this.hoverOutline, null);
     };
     this._onContext = (e) => e.preventDefault();
 
@@ -583,6 +677,8 @@ export class Studio {
     canvas.addEventListener('contextmenu', this._onContext);
     canvas.addEventListener('pointercancel', () => {
       this._pointer.down = null;
+      this.drag = null;
+      this.controls.enabled = true;
     });
   }
 
@@ -598,6 +694,13 @@ export class Studio {
     this._setNDC(e);
     this._pointer.clientX = e.clientX;
     this._pointer.clientY = e.clientY;
+    if (this.drag && this._pointer.down && !this.drag.lifted) {
+      const d = Math.hypot(e.clientX - this._pointer.down.x, e.clientY - this._pointer.down.y);
+      if (d > 6) {
+        this.drag.lifted = true;
+        this.hooks.onPickUp?.(this.drag.uid);
+      }
+    }
     if (this._raf) return;
     this._raf = requestAnimationFrame(() => {
       this._raf = 0;
@@ -609,6 +712,8 @@ export class Studio {
     if (!this.interactive) {
       this.hover = null;
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.cellCursor) this.cellCursor.visible = false;
+      this._outlineTo(this.hoverOutline, null);
       return;
     }
     this.raycaster.setFromCamera(this.pointerNDC, this.camera);
@@ -628,6 +733,8 @@ export class Studio {
       if (!entry) {
         this.hover = null;
         if (this.ghostGroup) this.ghostGroup.visible = false;
+        if (this.cellCursor) this.cellCursor.visible = false;
+        this._outlineTo(this.hoverOutline, null);
         return;
       }
       const f = footprint(entry);
@@ -641,36 +748,60 @@ export class Studio {
       if (cell.x < 0 || cell.z < 0 || cell.x >= this.field || cell.z >= this.field) {
         this.hover = null;
         if (this.ghostGroup) this.ghostGroup.visible = false;
+        if (this.cellCursor) this.cellCursor.visible = false;
+        this._outlineTo(this.hoverOutline, null);
         return;
       }
     } else {
       this.hover = null;
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.cellCursor) this.cellCursor.visible = false;
+      this._outlineTo(this.hoverOutline, null);
       return;
     }
 
-    const level = this.topAt(cell.x, cell.z);
+    this.hoverEntry = entry;
+    this._outlineTo(this.hoverOutline, entry);
+    if (entry) this.hoverOutline.material.color.set(this._outlineColorForTool());
+
+    const N = this.field;
+    const ignoreUid = this.held?.uid || null;
+    const level = this.topAt(cell.x, cell.z, ignoreUid);
     const sel = this.held || this.selected;
-    if (!sel) {
+    const showGhost = !!this.held || this.tool === 'build';
+    if (!showGhost || !sel) {
       this.hover = { cell, level, entry };
       if (this.ghostGroup) this.ghostGroup.visible = false;
+      if (this.cellCursor) {
+        this.cellCursor.position.set(cell.x + 0.5 - N / 2, level + 0.02, cell.z + 0.5 - N / 2);
+        this.cellCursor.material.color.set(this._outlineColorForTool());
+        this.cellCursor.visible = true;
+      }
       return;
     }
+
     const item = ITEM_MAP[sel.type];
     if (!item) return;
     const rot = ((this.rot % 4) + 4) % 4;
     const eff = rot % 2 ? { w: item.d, d: item.w } : { w: item.w, d: item.d };
-    const x = cell.x - Math.floor(eff.w / 2);
-    const z = cell.z - Math.floor(eff.d / 2);
-    const check = this.hooks.validate?.({ item, x, z, level, rot }) || { ok: true };
+    // Угол детали встаёт в клетку под курсором, а не центр детали: длинную деталь
+    // можно точно приставить к краю уже стоящей. У края поля деталь прижимается внутрь.
+    const x = Math.max(0, Math.min(cell.x, N - eff.w));
+    const z = Math.max(0, Math.min(cell.z, N - eff.d));
+    const check = this.hooks.validate?.({ item, x, z, level, rot, uid: ignoreUid }) || { ok: true };
     this.hover = { cell, level, entry, x, z, rot, valid: check.ok, reason: check.reason, item };
+    if (this.cellCursor) {
+      this.cellCursor.position.set(cell.x + 0.5 - N / 2, level + 0.02, cell.z + 0.5 - N / 2);
+      this.cellCursor.material.color.set(check.ok ? 0x9fd8ff : 0xff6b7a);
+      this.cellCursor.visible = true;
+    }
     this._placeGhost(x, z, level, rot, check.ok);
   }
 
   _placeGhost(x, z, level, rot, valid) {
     if (!this.ghostGroup) this._buildGhost();
     if (!this.ghostGroup) return;
-    const item = ITEM_MAP[this.selected?.type];
+    const item = ITEM_MAP[(this.held || this.selected)?.type];
     if (!item) return;
     const eff = rot % 2 ? { w: item.d, d: item.w } : { w: item.w, d: item.d };
     this.ghostGroup.position.set(
@@ -688,11 +819,30 @@ export class Studio {
   }
 
   updateGhost() {
-    if (this.hover && this.ghostGroup) {
-      const { x, z, level, rot, valid } = this.hover;
-      this._placeGhost(x, z, level, rot, valid);
-    } else if (this.ghostGroup && !this.hover) {
+    const h = this.hover;
+    const canGhost = !!this.held || this.tool === 'build';
+    if (this.ghostGroup && canGhost && h && h.x !== undefined) {
+      this._placeGhost(h.x, h.z, h.level, h.rot, h.valid);
+    } else if (this.ghostGroup) {
       this.ghostGroup.visible = false;
+    }
+  }
+
+  _dropHeld(h) {
+    if (!h) return;
+    if (!h.valid) {
+      this.hooks.onInvalid?.(h.reason || 'collision');
+      return;
+    }
+    const held = this.held;
+    if (!held) return;
+    if (held.uid) {
+      this.hooks.onMove?.(held.uid, { x: h.x, z: h.z, level: h.level, rot: h.rot });
+    } else {
+      this.hooks.onPlace?.({
+        type: held.type, x: h.x, z: h.z, level: h.level, rot: h.rot,
+        color: held.color, held: true,
+      });
     }
   }
 
@@ -700,35 +850,42 @@ export class Studio {
     if (!this.interactive) return;
     const h = this.hover;
     if (!h) return;
+    const entry = h.entry;
+
     if (button === 2) {
-      if (h.entry) this.hooks.onRemove?.(h.entry.uid);
+      if (this.held) {
+        this.hooks.onCancelHeld?.(this.held);
+        this.setHeld(null);
+        return;
+      }
+      if (entry) this.hooks.onRemove?.(entry.uid);
       return;
     }
     if (button !== 0) return;
-    if (this.held) {
-      if (h.valid) {
-        this.hooks.onPlace?.({
-          type: this.held.type,
-          x: h.x, z: h.z, level: h.level, rot: h.rot,
-          color: this.held.color,
-          held: true,
-        });
-      } else {
-        this.hooks.onInvalid?.(h.reason);
-      }
-      return;
-    }
-    if (!this.selected) return;
+
     if (this.tool === 'erase') {
-      if (h.entry) this.hooks.onRemove?.(h.entry.uid);
+      if (entry) this.hooks.onRemove?.(entry.uid);
+      else this.hooks.onInvalid?.('no-target');
       return;
     }
     if (this.tool === 'paint') {
-      if (h.entry) this.hooks.onPaint?.(h.entry.uid, this.selected?.color || 'red');
+      if (entry) this.hooks.onPaint?.(entry.uid, this.paintColor || this.selected?.color || 'red');
+      else this.hooks.onInvalid?.('no-target');
       return;
     }
     if (this.tool === 'move') {
-      if (h.entry) this.hooks.onPickUp?.(h.entry.uid);
+      if (this.held) this._dropHeld(h);
+      else if (entry) this.hooks.onPickUp?.(entry.uid);
+      else this.hooks.onInvalid?.('no-target');
+      return;
+    }
+
+    if (this.held) {
+      this._dropHeld(h);
+      return;
+    }
+    if (!this.selected) {
+      this.hooks.onInvalid?.('no-item');
       return;
     }
     if (!h.valid) {
@@ -736,10 +893,9 @@ export class Studio {
       return;
     }
     this.hooks.onPlace?.({
-      type: this.held ? this.held.type : this.selected.type,
+      type: this.selected.type,
       x: h.x, z: h.z, level: h.level, rot: h.rot,
-      color: this.held ? this.held.color : (this.selected?.color || 'red'),
-      held: !!this.held,
+      color: this.selected.color || 'red',
     });
   }
 

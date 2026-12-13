@@ -293,6 +293,40 @@ export function paintBrick(uid, color) {
   return true;
 }
 
+export function moveBrick(uid, { x, z, level, rot }) {
+  const brick = state.model.bricks.find((b) => b.uid === uid);
+  if (!brick) return { ok: false, reason: 'missing' };
+  const item = ITEM_MAP[brick.type];
+  if (!item) return { ok: false, reason: 'no-item' };
+  const nextRot = ((rot ?? brick.rot ?? 0) % 4 + 4) % 4;
+  const check = validatePlacement({ item, x, z, level, rot: nextRot, ignoreUid: uid });
+  if (!check.ok) return check;
+  if (brick.x === x && brick.z === z && brick.level === level && (brick.rot || 0) === nextRot) {
+    return { ok: true };
+  }
+  pushUndo();
+  Object.assign(brick, { x, z, level, rot: nextRot });
+  invalidate();
+  save();
+  emit('model');
+  return { ok: true };
+}
+
+export function rotateBrick(uid, delta = 1) {
+  const brick = state.model.bricks.find((b) => b.uid === uid);
+  const item = brick && ITEM_MAP[brick.type];
+  if (!brick || !item) return { ok: false, reason: 'missing' };
+  const rot = ((brick.rot || 0) + delta) % 4;
+  const check = validatePlacement({ item, x: brick.x, z: brick.z, level: brick.level, rot, ignoreUid: uid });
+  if (!check.ok) return check;
+  pushUndo();
+  brick.rot = rot;
+  invalidate();
+  save();
+  emit('model');
+  return { ok: true, rot };
+}
+
 export function clearModel() {
   if (!state.model.bricks.length) return false;
   pushUndo();

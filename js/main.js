@@ -4,7 +4,8 @@ import {
   paletteFor, iconSVG, isItemUnlocked,
 } from './catalog.js';
 import {
-  state, subscribe, save, addBrick, removeBrick, paintBrick, takeBrick, restoreBrick,
+  state, subscribe, save, addBrick, removeBrick, paintBrick, restoreBrick,
+  moveBrick, rotateBrick,
   undo, redo, canUndo, canRedo, clearModel, setField, usedCount, canAdd,
   validatePlacement, modelStats, dailyProgress, claimDaily, buySet,
   saveSlot, loadSlot, deleteSlot, exportModel, importModel, addBricksBatch,
@@ -75,15 +76,16 @@ async function init() {
   updateDailyDot();
 
   studio = new Studio($('#scene'), {
-    validate: ({ item, x, z, level, rot }) => {
+    validate: ({ item, x, z, level, rot, uid }) => {
       if (lockReason()) return { ok: false, reason: 'locked' };
-      if (!canAdd(palette.counts, item.id)) return { ok: false, reason: 'empty' };
-      return validatePlacement({ item, x, z, level, rot });
+      if (!uid && !canAdd(palette.counts, item.id)) return { ok: false, reason: 'empty' };
+      return validatePlacement({ item, x, z, level, rot, ignoreUid: uid || null });
     },
     onPlace: handlePlace,
     onRemove: handleRemove,
     onPaint: handlePaint,
     onPickUp: handlePickUp,
+    onMove: handleMove,
     onCancelHeld: handleCancelHeld,
     onInvalid: handleInvalid,
   });
@@ -267,23 +269,45 @@ function handlePaint(uid, color) {
     toast('Эту деталь нельзя перекрасить', 'info', 'info');
     return;
   }
-  if (paintBrick(uid, color)) sound.click();
+  if (paintBrick(uid, color)) {
+    sound.click();
+    studio?.selectBrick(uid);
+  }
 }
 
 function handlePickUp(uid) {
   if (lockReason()) return openSubscribe();
-  if (studio.held) return;
-  const brick = takeBrick(uid);
-  if (!brick) return;
-  studio.setHeld(brick);
+  const brick = state.model.bricks.find((b) => b.uid === uid);
+  if (!brick || studio.held) return;
+  studio.setHeld({ ...brick, lifted: true });
+  updateToolState();
   sound.click();
-  toast('Деталь в руке — кликните, чтобы поставить. Esc — вернуть.', 'info', 'cube');
+  toast('Деталь в руке. Кликните, куда поставить, R — повернуть, ПКМ или Esc — вернуть.', 'info', 'cube');
+}
+
+function handleMove(uid, target) {
+  if (lockReason()) return openSubscribe();
+  studio.setHeld(null);
+  const res = moveBrick(uid, target);
+  if (!res.ok) {
+    updateToolState();
+    handleInvalid(res.reason);
+    sound.error();
+    return;
+  }
+  sound.place();
+  studio.selectBrick(uid);
+  updateToolState();
 }
 
 function handleCancelHeld(brick) {
   if (!brick) return;
+  updateToolState();
+  if (brick.lifted) {
+    toast('Деталь вернулась на прежнее место', 'info');
+    return;
+  }
   restoreBrick(brick);
-  toast('Деталь возвращена на место', 'info');
 }
 
 function handleInvalid(reason) {
@@ -291,6 +315,8 @@ function handleInvalid(reason) {
   else if (reason === 'support') toast('Нужна опора — поставьте деталь на другую или на поле', 'info');
   else if (reason === 'bounds') toast('Деталь выходит за край поля', 'info');
   else if (reason === 'collision') toast('Здесь уже стоит деталь', 'info');
+  else if (reason === 'no-target') toast('Наведите курсор на деталь', 'info');
+  else if (reason === 'no-item') toast('Сначала выберите деталь в палитре справа', 'info');
 }
 
 /* ---------------------------------------------------------------- палитра */
@@ -394,8 +420,10 @@ function selectItem(type) {
   selectedType = type;
   state.settings.type = type;
   save();
+  if (studio?.held) studio.setHeld(null);
   studio.setSelected(type, state.settings.color);
   renderPalette();
+  updateToolState();
   sound.click();
   if (window.matchMedia('(max-width: 900px)').matches) $('#palette').classList.remove('open');
 }
@@ -463,8 +491,22 @@ function updateDailyDot() {
   $('#dailyDot').hidden = !(p.done && !p.claimed);
 }
 
+const TOOL_HINTS = {
+  build: 'ЛКМ — поставить деталь, ПКМ — убрать. Деталь встаёт углом в клетку под курсором, подсвеченную квадратом. R — повернуть, Esc — снять выбор.',
+  paint: 'Кликните по детали на поле — она покрасится в цвет, выбранный в палитре справа. Подсветка показывает цвет заранее.',
+  erase: 'Кликните по детали, чтобы убрать её с поля. Ctrl+Z вернёт деталь обратно.',
+  move: 'Кликните по детали, чтобы взять её, и кликните, куда поставить. Или просто перетащите её мышкой. R — повернуть, ПКМ — вернуть.',
+};
+
 function updateToolState() {
-  $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === (studio?.tool || 'build')));
+  const tool = studio?.tool || 'build';
+  $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+  const hint = $('#toolHint');
+  if (!hint) return;
+  hint.textContent = studio?.held
+    ? 'Деталь в руке: кликните, куда поставить · R — повернуть · ПКМ или Esc — вернуть на место'
+    : (TOOL_HINTS[tool] || TOOL_HINTS.build);
+  hint.dataset.tool = studio?.held ? 'held' : tool;
 }
 
 function renderFieldButtons() {
@@ -1039,7 +1081,8 @@ function openIntro() {
     body: `
       <div class="goals">
         <div class="goal"><span class="check" style="color:#9dc0ff">${ICONS.cube}</span><span class="txt"><b>Выбирайте детали</b> справа — кирпичи, плиты, скосы, человечки и колёса.</span></div>
-        <div class="goal"><span class="check" style="color:#9dc0ff">${ICONS.spark}</span><span class="txt"><b>Ставьте на поле</b>: ЛКМ — поставить, ПКМ — убрать. Клавиша <b>R</b> поворачивает деталь.</span></div>
+        <div class="goal"><span class="check" style="color:#9dc0ff">${ICONS.spark}</span><span class="txt"><b>Ставьте на поле</b>: ЛКМ — поставить, ПКМ — убрать. Деталь встаёт углом в подсвеченную клетку, клавиша <b>R</b> поворачивает.</span></div>
+        <div class="goal"><span class="check" style="color:#ffd166">${ICONS.check}</span><span class="txt"><b>Инструмент «Двигать»</b> — кликните деталь, чтобы взять её, и кликните, куда поставить (или перетащите). <b>R</b> повернёт, <b>Delete</b> удалит.</span></div>
         <div class="goal"><span class="check" style="color:#9ccf9f">${ICONS.check}</span><span class="txt"><b>Крутите камеру</b> мышью или одним пальцем, приближайте колесом. Вверху есть виды «Сверху», «Спереди», «Сбоку».</span></div>
       </div>
       <p class="note">Первые <b>5 дней</b> открыто всё: 200 деталей и поле до 60×60. Дальше — тарифы 50, 100 или 150 ₽ в неделю. Постройки сохраняются в галерее и не пропадают.</p>
@@ -1063,11 +1106,7 @@ function buildToolbar() {
       sound.click();
     });
   });
-  $('#btnRotate').addEventListener('click', () => {
-    if (!studio) return;
-    studio.setRotation(studio.rot + 1);
-    sound.click();
-  });
+  $('#btnRotate').addEventListener('click', () => rotateAction());
   $('#btnUndo').addEventListener('click', () => {
     if (undo()) sound.click();
   });
@@ -1168,12 +1207,24 @@ function buildToolbar() {
     else if (k === 'x') { studio?.setTool('erase'); updateToolState(); }
     else if (k === 'm') { studio?.setTool('move'); updateToolState(); }
     else if (k === 'w') { openWords(); }
-    else if (k === 'r') { if (studio) studio.setRotation(studio.rot + 1); }
-    else if (k === 'escape') {
+    else if (k === 'r') { rotateAction(); }
+    else if (k === 'delete' || k === 'backspace') {
+      if (studio?.selUid) {
+        e.preventDefault();
+        removeBrick(studio.selUid);
+        studio.selectBrick(null);
+        updateToolState();
+        sound.remove();
+      }
+    } else if (k === 'escape') {
       if (studio?.held) {
         const b = studio.held;
         studio.setHeld(null);
-        restoreBrick(b);
+        if (!b.lifted) restoreBrick(b);
+        updateToolState();
+      } else if (studio?.selUid) {
+        studio.selectBrick(null);
+        updateToolState();
       } else if (selectedType) {
         selectedType = null;
         studio?.setSelected(null, state.settings.color);
@@ -1186,6 +1237,28 @@ function buildToolbar() {
   });
 }
 
+function rotateAction() {
+  if (!studio) return;
+  if (studio.held) {
+    studio.setRotation(studio.rot + 1);
+    sound.click();
+    return;
+  }
+  if (studio.selUid) {
+    const res = rotateBrick(studio.selUid, 1);
+    if (res.ok) {
+      sound.click();
+      studio.selectBrick(studio.selUid);
+    } else {
+      sound.error();
+      handleInvalid(res.reason);
+    }
+    return;
+  }
+  studio.setRotation(studio.rot + 1);
+  sound.click();
+}
+
 /* ------------------------------------------------------------------- события */
 
 subscribe((reason, payload) => {
@@ -1195,6 +1268,7 @@ subscribe((reason, payload) => {
     renderPalette();
     updateUndoRedo();
     updateDailyDot();
+    updateToolState();
   } else if (reason === 'field') {
     syncStudio();
     renderFieldButtons();
