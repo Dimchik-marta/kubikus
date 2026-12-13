@@ -67,6 +67,7 @@ async function init() {
   buildColors();
   buildTabs();
   buildToolbar();
+  bindNudgePad();
   refreshAccess();
   updateStats();
   updatePlanBadge();
@@ -495,16 +496,20 @@ const TOOL_HINTS = {
   build: 'ЛКМ — поставить деталь, ПКМ — убрать. Деталь встаёт углом в клетку под курсором, подсвеченную квадратом. R — повернуть, Esc — снять выбор.',
   paint: 'Кликните по детали на поле — она покрасится в цвет, выбранный в палитре справа. Подсветка показывает цвет заранее.',
   erase: 'Кликните по детали, чтобы убрать её с поля. Ctrl+Z вернёт деталь обратно.',
-  move: 'Кликните по детали, чтобы взять её, и кликните, куда поставить. Или просто перетащите её мышкой. R — повернуть, ПКМ — вернуть.',
+  move: 'Кликните по детали, чтобы взять её, и кликните, куда поставить. Или перетащите мышкой. Стрелки сдвигают на клетку, Page Up/Down — по высоте, R — повернуть.',
 };
+
+const ARROW_STEPS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
 
 function updateToolState() {
   const tool = studio?.tool || 'build';
   $$('.tool').forEach((b) => b.classList.toggle('active', b.dataset.tool === tool));
+  const pad = $('#nudgePad');
+  if (pad) pad.hidden = tool !== 'move' && !studio?.held;
   const hint = $('#toolHint');
   if (!hint) return;
   hint.textContent = studio?.held
-    ? 'Деталь в руке: кликните, куда поставить · R — повернуть · ПКМ или Esc — вернуть на место'
+    ? 'Деталь в руке: кликните, куда поставить · стрелки сдвинут её по клеткам · R — повернуть · ПКМ или Esc — вернуть'
     : (TOOL_HINTS[tool] || TOOL_HINTS.build);
   hint.dataset.tool = studio?.held ? 'held' : tool;
 }
@@ -1202,6 +1207,20 @@ function buildToolbar() {
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
     const k = e.key.toLowerCase();
+    if (studio && (studio.tool === 'move' || studio.held)) {
+      const arrow = ARROW_STEPS[k];
+      if (arrow) {
+        e.preventDefault();
+        const { dx, dz } = studio.screenStep(arrow[0], arrow[1]);
+        nudgeAction(dx, dz, 0);
+        return;
+      }
+      if (k === 'pageup' || k === 'pagedown') {
+        e.preventDefault();
+        nudgeAction(0, 0, k === 'pageup' ? 1 : -1);
+        return;
+      }
+    }
     if (k === 'b') { studio?.setTool('build'); updateToolState(); }
     else if (k === 'p') { studio?.setTool('paint'); updateToolState(); }
     else if (k === 'x') { studio?.setTool('erase'); updateToolState(); }
@@ -1257,6 +1276,92 @@ function rotateAction() {
   }
   studio.setRotation(studio.rot + 1);
   sound.click();
+}
+
+/* ------------------------------------------------- сдвиг готовой детали */
+
+let nudgeMissAt = 0;
+
+function nudgeAction(dx, dz, dy) {
+  if (!studio) return;
+  if (lockReason()) return openSubscribe();
+
+  let uid = studio.selUid;
+  if (!uid && studio.held?.lifted) {
+    const heldUid = studio.held.uid;
+    studio.setHeld(null);
+    uid = heldUid;
+  }
+  if (!uid) uid = studio.hover?.entry?.uid || null;
+  if (!uid) {
+    toast('Кликните по детали инструментом «Двигать» — и сдвигайте её стрелками', 'info', 'cube');
+    return;
+  }
+  studio.selectBrick(uid);
+  updateToolState();
+
+  const brick = state.model.bricks.find((b) => b.uid === uid);
+  const item = brick && ITEM_MAP[brick.type];
+  if (!brick || !item) return;
+
+  const rot = ((brick.rot || 0) % 4 + 4) % 4;
+  const eff = rot % 2 ? { w: item.d, d: item.w } : { w: item.w, d: item.d };
+  const N = state.model.field;
+  const step = item.h || 3;
+
+  let x = brick.x;
+  let z = brick.z;
+  if (!dy) {
+    x = Math.min(Math.max(0, brick.x + dx), Math.max(0, N - eff.w));
+    z = Math.min(Math.max(0, brick.z + dz), Math.max(0, N - eff.d));
+  }
+  // Кандидаты по высоте: свой шаг, затем «на верх стопки» — так деталь сама
+  // заезжает на соседнюю постройку или спрыгивает с неё.
+  const top = studio.topAt(x, z, uid);
+  const levels = dy > 0
+    ? [brick.level + step, top]
+    : dy < 0
+      ? [brick.level - step, 0]
+      : [brick.level, top];
+
+  let last = null;
+  for (const level of levels) {
+    if (!Number.isFinite(level) || level < 0) continue;
+    const res = moveBrick(uid, { x, z, level, rot });
+    if (res.ok) {
+      studio.selectBrick(uid);
+      sound.click();
+      return;
+    }
+    last = res;
+  }
+  if (performance.now() - nudgeMissAt > 1400) {
+    nudgeMissAt = performance.now();
+    sound.error();
+    const msg = last?.reason === 'bounds'
+      ? 'Дальше — край поля'
+      : last?.reason === 'support'
+        ? (dy > 0 ? 'Выше некуда: сверху нет опоры' : 'Внизу нет опоры')
+        : 'Здесь уже стоит деталь';
+    toast(msg, 'info');
+  }
+}
+
+function bindNudgePad() {
+  const pad = $('#nudgePad');
+  if (!pad) return;
+  pad.addEventListener('click', (e) => {
+    const btn = e.target.closest('.nudge-btn');
+    if (!btn) return;
+    if (btn.dataset.ny) {
+      nudgeAction(0, 0, Number(btn.dataset.ny));
+      return;
+    }
+    const dirX = Number(btn.dataset.nx) || 0;
+    const dirZ = Number(btn.dataset.nz) || 0;
+    const { dx, dz } = studio?.screenStep(dirX, dirZ) || { dx: 0, dz: 0 };
+    nudgeAction(dx, dz, 0);
+  });
 }
 
 /* ------------------------------------------------------------------- события */

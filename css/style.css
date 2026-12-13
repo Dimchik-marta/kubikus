@@ -283,6 +283,65 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   color: #ffe6b0;
 }
 
+/* Сдвиг уже поставленной детали: появляется вместе с инструментом «Двигать». */
+.nudge {
+  position: absolute;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 7px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 209, 102, 0.34);
+  background: rgba(10, 16, 27, 0.78);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 20px 44px -26px rgba(0, 0, 0, 0.95);
+  z-index: 19;
+}
+.nudge[hidden] { display: none; }
+.nudge-title {
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #ffd98a;
+  text-align: center;
+}
+.nudge-dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 34px);
+  grid-template-rows: repeat(3, 34px);
+  gap: 3px;
+}
+.nudge-dpad::after {
+  content: "";
+  grid-area: 2 / 2;
+  border-radius: 6px;
+  border: 1px dashed rgba(255, 209, 102, 0.22);
+}
+.nudge-btn {
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 10px;
+  border: 1px solid rgba(125, 165, 225, 0.2);
+  background: rgba(255, 255, 255, 0.05);
+  color: #d6e3f8;
+  cursor: pointer;
+  transition: 0.14s ease;
+}
+.nudge-btn svg { width: 17px; height: 17px; }
+.nudge-btn:hover { background: rgba(255, 209, 102, 0.22); border-color: rgba(255, 209, 102, 0.6); color: #fff; }
+.nudge-btn:active { transform: scale(0.93); }
+.nudge-btn.nf { grid-area: 1 / 2; }
+.nudge-btn.nl { grid-area: 2 / 1; }
+.nudge-btn.nr { grid-area: 2 / 3; }
+.nudge-btn.nb { grid-area: 3 / 2; }
+.nudge-vert { display: flex; flex-direction: column; gap: 3px; }
+.nudge-vert .nudge-btn { height: 30px; }
+
 .palette-fab {
   display: none;
   position: absolute;
@@ -734,6 +793,11 @@ svg { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round
   .icon-btn svg { width: 16px; height: 16px; }
   .palette-fab { bottom: 16px; }
   .tool-hint { bottom: 186px; font-size: 11px; padding: 6px 11px; max-width: calc(100% - 24px); }
+  .nudge { left: 8px; top: 44%; padding: 5px; gap: 4px; }
+  .nudge-title { display: none; }
+  .nudge-dpad { grid-template-columns: repeat(3, 30px); grid-template-rows: repeat(3, 30px); }
+  .nudge-btn svg { width: 15px; height: 15px; }
+  .nudge-vert .nudge-btn { height: 26px; }
   .plans { grid-template-columns: 1fr; }
   .plan.featured { order: -1; }
   .toasts { bottom: auto; top: 62px; left: 10px; right: 10px; align-items: center; }

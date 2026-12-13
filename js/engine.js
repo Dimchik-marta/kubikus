@@ -625,6 +625,33 @@ export class Studio {
     };
   }
 
+  /** Шаг по сетке, который на экране выглядит как нажатая стрелка. */
+  screenStep(dirX, dirY) {
+    const t = this.controls.target;
+    const ar = (this.canvas.clientWidth || 1) / Math.max(1, this.canvas.clientHeight || 1);
+    const toScreen = (x, y, z) => {
+      const p = new THREE.Vector3(x, y, z).project(this.camera);
+      return { x: p.x * ar, y: -p.y };
+    };
+    const o = toScreen(t.x, t.y, t.z);
+    const ex = toScreen(t.x + 1, t.y, t.z);
+    const ez = toScreen(t.x, t.y, t.z + 1);
+    const axes = [
+      { dx: 1, dz: 0, vx: ex.x - o.x, vy: ex.y - o.y },
+      { dx: -1, dz: 0, vx: o.x - ex.x, vy: o.y - ex.y },
+      { dx: 0, dz: 1, vx: ez.x - o.x, vy: ez.y - o.y },
+      { dx: 0, dz: -1, vx: o.x - ez.x, vy: o.y - ez.y },
+    ];
+    let best = axes[0];
+    let bestDot = -Infinity;
+    for (const a of axes) {
+      const len = Math.hypot(a.vx, a.vy) || 1;
+      const dot = (a.vx / len) * dirX + (a.vy / len) * dirY;
+      if (dot > bestDot) { bestDot = dot; best = a; }
+    }
+    return { dx: best.dx, dz: best.dz };
+  }
+
   /* --------------------------------------------------------------- ввод */
 
   _bindEvents() {

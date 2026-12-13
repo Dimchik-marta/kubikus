@@ -135,6 +135,32 @@
           </div>
         </div>
 
+        <div class="nudge" id="nudgePad" hidden>
+          <div class="nudge-title">Сдвиг детали</div>
+          <div class="nudge-dpad">
+            <button class="nudge-btn nf" data-nx="0" data-nz="-1" title="Вперёд (стрелка ↑)" aria-label="Сдвинуть вперёд">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5"/><path d="m6 11 6-6 6 6"/></svg>
+            </button>
+            <button class="nudge-btn nl" data-nx="-1" data-nz="0" title="Влево (стрелка ←)" aria-label="Сдвинуть влево">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg>
+            </button>
+            <button class="nudge-btn nr" data-nx="1" data-nz="0" title="Вправо (стрелка →)" aria-label="Сдвинуть вправо">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/><path d="m13 6 6 6-6 6"/></svg>
+            </button>
+            <button class="nudge-btn nb" data-nx="0" data-nz="1" title="Назад (стрелка ↓)" aria-label="Сдвинуть назад">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14"/><path d="m6 13 6 6 6-6"/></svg>
+            </button>
+          </div>
+          <div class="nudge-vert">
+            <button class="nudge-btn nup" data-ny="1" title="Выше на один ряд (Page Up)" aria-label="Поднять деталь">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V6"/><path d="m6 12 6-6 6 6"/><path d="M6 4h12"/></svg>
+            </button>
+            <button class="nudge-btn ndown" data-ny="-1" title="Ниже на один ряд (Page Down)" aria-label="Опустить деталь">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14"/><path d="m6 12 6 6 6-6"/><path d="M6 20h12"/></svg>
+            </button>
+          </div>
+        </div>
+
         <button class="palette-fab" id="paletteFab">Детали</button>
 
         <div class="lock-overlay hidden" id="lockOverlay">
