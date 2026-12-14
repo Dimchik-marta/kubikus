@@ -6,6 +6,37 @@
   <meta name="theme-color" content="#0a0f18" />
   <title>Кубикус — 3D-конструктор</title>
   <meta name="description" content="Кубикус — 3D-конструктор: собирайте фигуры и слова из кирпичиков, плит, человечков и колёс на поле до 60×60." />
+  <link rel="canonical" href="https://dimchik-marta.github.io/kubikus/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Кубикус" />
+  <meta property="og:title" content="Кубикус — 3D-конструктор в браузере" />
+  <meta property="og:description" content="Собирайте фигуры, дома, машины и целые слова из виртуальных деталей конструктора прямо в браузере. Бесплатный пробный доступ." />
+  <meta property="og:url" content="https://dimchik-marta.github.io/kubikus/" />
+  <meta property="og:locale" content="ru_RU" />
+  <meta property="og:image" content="https://dimchik-marta.github.io/kubikus/docs/preview-3d.png" />
+  <meta property="og:image:alt" content="Кубикус — 3D-конструктор в браузере" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="Кубикус — 3D-конструктор в браузере" />
+  <meta name="twitter:description" content="Собирайте фигуры, дома, машины и целые слова из виртуальных деталей конструктора прямо в браузере." />
+  <meta name="twitter:image" content="https://dimchik-marta.github.io/kubikus/docs/preview-3d.png" />
+  <meta name="keywords" content="кубикус, kubikus, 3d конструктор, конструктор онлайн, лего онлайн, собрать из кубиков, конструктор в браузере, игра конструктор, детали, кубики" />
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Кубикус",
+    "alternateName": "Kubikus",
+    "description": "3D-конструктор в браузере: собирайте фигуры, дома, машины и целые слова из виртуальных деталей.",
+    "url": "https://dimchik-marta.github.io/kubikus/",
+    "image": "https://dimchik-marta.github.io/kubikus/docs/preview-3d.png",
+    "genre": "Construction sandbox",
+    "gamePlatform": "Web browser",
+    "applicationCategory": "Game",
+    "operatingSystem": "Any",
+    "inLanguage": "ru",
+    "offers": { "@type": "Offer", "price": "0", "priceCurrency": "RUB" }
+  }
+  </script>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='6' y='26' width='24' height='24' rx='4' fill='%23d8382c'/%3E%3Crect x='34' y='26' width='24' height='24' rx='4' fill='%235b8cff'/%3E%3Crect x='20' y='8' width='24' height='24' rx='4' fill='%23f5c518'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="./css/style.css" />
   <script type="importmap">
@@ -18,6 +49,13 @@
   </script>
 </head>
 <body>
+  <noscript>
+    <div style="max-width:760px;margin:40px auto;padding:0 20px;font:16px/1.6 system-ui,sans-serif;color:#e6edf9">
+      <h1>Кубикус — 3D-конструктор в браузере</h1>
+      <p>Кубикус — бесплатный 3D-конструктор: собирайте фигуры, дома, машины и целые слова из виртуальных деталей — кирпичей, плит, колёс и человечков. Поле до 60×60, 200 деталей, 20 цветов, готовые постройки сохраняются в галерее.</p>
+      <p>Для игры нужен браузер с поддержкой JavaScript и WebGL. Откройте страницу и нажмите «Поехали» — первые дни доступны без оплаты.</p>
+    </div>
+  </noscript>
   <div id="boot" class="boot">
     <div class="boot-mark">
       <span class="b1"></span><span class="b2"></span><span class="b3"></span><span class="b4"></span>
@@ -56,6 +94,9 @@
         <button class="chip" id="btnGallery">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v12H4z"/><path d="m4 15 4-4 4 4 3-3 5 5"/><circle cx="9" cy="9.5" r="1.2"/></svg>
           <span>Галерея</span>
+        </button>
+        <button class="icon-btn" id="btnSupport" title="Поддержать автора" aria-label="Поддержать автора">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.2 4.8 13a4.6 4.6 0 0 1 6.5-6.5l.7.7.7-.7A4.6 4.6 0 0 1 19.2 13Z"/></svg>
         </button>
         <button class="icon-btn" id="btnAdmin" title="Админ-настройки" aria-label="Админ-настройки">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.2a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.4Z"/><path d="M19.4 13.5a7.7 7.7 0 0 0 0-3l1.7-1.2-1.8-3.1-2 .8a7.6 7.6 0 0 0-2.6-1.5L14.4 3h-4.8l-.3 2.5a7.6 7.6 0 0 0-2.6 1.5l-2-.8L2.9 9.3 4.6 10.5a7.7 7.7 0 0 0 0 3l-1.7 1.2 1.8 3.1 2-.8a7.6 7.6 0 0 0 2.6 1.5l.3 2.5h4.8l.3-2.5a7.6 7.6 0 0 0 2.6-1.5l2 .8 1.8-3.1-1.7-1.2Z"/></svg>

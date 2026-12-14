@@ -3,7 +3,10 @@ import { PLANS } from './catalog.js';
 import { state, save } from './store.js';
 
 const DAY = 86400000;
-const SECRET = 'kubikus/offline-activation/2026-01';
+
+// Секрет подписи кодов. Должен совпадать с KUB_SECRET облачной функции,
+// иначе коды, выданные сервером, не пройдут проверку в браузере.
+const DEFAULT_CODE_SECRET = 'kubikus/offline-activation/2026-01';
 
 export const DEFAULT_ADMIN_PASSWORD = 'kubikus2026';
 
@@ -19,9 +22,20 @@ export const DEFAULT_CONFIG = {
   },
   paymentNote:
     'Онлайн-оплата пока не подключена. Получите код заказа и передайте его администратору — после оплаты он выдаст код активации.',
+  payments: {
+    enabled: false,
+    apiUrl: '',
+    yoomoneyWallet: '',
+    codeSecret: '',
+    pollSeconds: 5,
+    support: { note: '', links: [] },
+  },
 };
 
 export const config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
+
+// Настройки приёма платежей: заполняются из game-config.json.
+export const payments = config.payments;
 
 export async function loadConfig() {
   try {
@@ -39,10 +53,84 @@ export async function loadConfig() {
         if (Number.isFinite(price) && price > 0) config.plans[id].price = price;
       }
     }
+    if (remote.payments && typeof remote.payments === 'object') {
+      const p = remote.payments;
+      if (typeof p.enabled === 'boolean') payments.enabled = p.enabled;
+      if (typeof p.apiUrl === 'string') payments.apiUrl = p.apiUrl.trim();
+      if (typeof p.yoomoneyWallet === 'string') payments.yoomoneyWallet = p.yoomoneyWallet.replace(/\D/g, '');
+      if (typeof p.codeSecret === 'string' && p.codeSecret.trim()) payments.codeSecret = p.codeSecret.trim();
+      const poll = Number(p.pollSeconds);
+      if (Number.isFinite(poll)) payments.pollSeconds = Math.max(2, Math.min(30, Math.round(poll)));
+      if (p.support) {
+        if (typeof p.support.note === 'string') payments.support.note = p.support.note;
+        if (Array.isArray(p.support.links)) {
+          payments.support.links = p.support.links
+            .filter((link) => link && typeof link.url === 'string' && /^https?:\/\//i.test(link.url))
+            .map((link) => ({ label: String(link.label || 'Поддержать'), url: link.url }));
+        }
+      }
+    }
   } catch (_) {
     /* офлайн — работаем на значениях по умолчанию */
   }
   return config;
+}
+
+// Автоматическая оплата включается только с настоящим адресом функции:
+// заглушка в конфиге оставляет ручной режим с кодами от администратора.
+export function paymentsReady() {
+  const url = payments.apiUrl || '';
+  const allowed = /^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/i.test(url);
+  return !!payments.enabled && allowed && !url.includes('PLACEHOLDER');
+}
+
+function apiEndpoint(action, params = {}) {
+  const url = new URL(payments.apiUrl);
+  url.searchParams.set('action', action);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, String(value));
+  return url.toString();
+}
+
+async function apiRequest(url, init) {
+  const res = await fetch(url, { cache: 'no-store', ...init });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch (_) {
+    data = null;
+  }
+  if (!res.ok) {
+    const error = new Error((data && data.error) || `http-${res.status}`);
+    error.code = (data && data.error) || `http-${res.status}`;
+    throw error;
+  }
+  return data || {};
+}
+
+export async function createOrder(planId) {
+  const data = await apiRequest(apiEndpoint('checkout'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ plan: planId }),
+  });
+  if (!data || !data.label) throw new Error('empty-order');
+  rememberOrder(data.label, data.plan || planId);
+  return data;
+}
+
+export async function fetchOrder(label) {
+  return apiRequest(apiEndpoint('status', { order: label }));
+}
+
+function rememberOrder(label, plan) {
+  const list = Array.isArray(state.user.orders) ? state.user.orders : [];
+  state.user.orders = [{ label, plan, at: Date.now() }, ...list.filter((order) => order.label !== label)].slice(0, 10);
+  save();
+}
+
+export function lastOrder() {
+  const list = Array.isArray(state.user.orders) ? state.user.orders : [];
+  return list[0] || null;
 }
 
 export function subscriptionModeOn() {
@@ -134,8 +222,9 @@ const PLAN_LETTER = { basic: 'S', pro: 'M', max: 'A' };
 const LETTER_PLAN = { S: 'basic', M: 'pro', A: 'max' };
 
 async function hmac(text) {
+  const secret = payments.codeSecret || DEFAULT_CODE_SECRET;
   const key = await crypto.subtle.importKey(
-    'raw', new TextEncoder().encode(SECRET), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
+    'raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign'],
   );
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(text));
   return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');

@@ -81,6 +81,7 @@ function defaults() {
       lastDaily: '',
       unlocked: [],
       usedCodes: [],
+      orders: [],
       seenIntro: false,
     },
     settings: {
@@ -173,8 +174,9 @@ function invalidate() {
 }
 
 export function itemAllowance(counts, type) {
-  // Буквы-плитки не входят в запас деталей и ставятся бесплатно.
+  // Буквы-плитки и бесплатные детали (плита 1×1 для ручного набора слов) не входят в запас.
   if (typeof type === 'string' && type.startsWith('ltr:')) return Infinity;
+  if (type && ITEM_MAP[type]?.free) return Infinity;
   return counts?.[type] ?? 0;
 }
 

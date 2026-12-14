@@ -24,7 +24,7 @@ export const COLOR_MAP = Object.fromEntries(COLORS.map((c) => [c.id, c]));
 // Толщина плитки-буквы: общая для геометрии и раскладки, иначе буквы висят в воздухе.
 export const LETTER_THICKNESS = 0.62;
 
-// h — высота в «плитах»: обычный кирпич = 3, плита = 1.
+// h — высота в «плитах»: обычный кирпич = 3, низкий = 2, плита = 1, колонна = 6.
 export const ITEMS = [
   { id: 'b1x1', name: 'Кирпич 1×1', group: 'bricks', kind: 'brick', w: 1, d: 1, h: 3, weight: 12 },
   { id: 'b1x2', name: 'Кирпич 1×2', group: 'bricks', kind: 'brick', w: 1, d: 2, h: 3, weight: 14 },
@@ -36,15 +36,35 @@ export const ITEMS = [
   { id: 'b2x4', name: 'Кирпич 2×4', group: 'bricks', kind: 'brick', w: 2, d: 4, h: 3, weight: 12 },
   { id: 'b2x6', name: 'Кирпич 2×6', group: 'bricks', kind: 'brick', w: 2, d: 6, h: 3, weight: 6 },
   { id: 'b2x8', name: 'Кирпич 2×8', group: 'bricks', kind: 'brick', w: 2, d: 8, h: 3, weight: 3 },
+  { id: 'b1x1low', name: 'Кирпич 1×1 низкий', group: 'bricks', kind: 'brick', w: 1, d: 1, h: 2, weight: 6 },
+  { id: 'b2x2low', name: 'Кирпич 2×2 низкий', group: 'bricks', kind: 'brick', w: 2, d: 2, h: 2, weight: 5 },
+  { id: 'b1x1tall', name: 'Колонна 1×1', group: 'bricks', kind: 'brick', w: 1, d: 1, h: 6, weight: 3 },
+  { id: 'b2x2tall', name: 'Кирпич 2×2 высокий', group: 'bricks', kind: 'brick', w: 2, d: 2, h: 6, weight: 3 },
+
+  { id: 'p1x1', name: 'Плита 1×1', group: 'plates', kind: 'plate', w: 1, d: 1, h: 1, free: true, weight: 0 },
   { id: 'p1x2', name: 'Плита 1×2', group: 'plates', kind: 'plate', w: 1, d: 2, h: 1, weight: 6 },
+  { id: 'p1x3', name: 'Плита 1×3', group: 'plates', kind: 'plate', w: 1, d: 3, h: 1, weight: 4 },
+  { id: 'p1x4', name: 'Плита 1×4', group: 'plates', kind: 'plate', w: 1, d: 4, h: 1, weight: 4 },
+  { id: 'p2x2', name: 'Плита 2×2', group: 'plates', kind: 'plate', w: 2, d: 2, h: 1, weight: 5 },
+  { id: 'p2x3', name: 'Плита 2×3', group: 'plates', kind: 'plate', w: 2, d: 3, h: 1, weight: 3 },
   { id: 'p2x4', name: 'Плита 2×4', group: 'plates', kind: 'plate', w: 2, d: 4, h: 1, weight: 5 },
   { id: 'p2x6', name: 'Плита 2×6', group: 'plates', kind: 'plate', w: 2, d: 6, h: 1, weight: 2 },
-  { id: 's2x2', name: 'Скос 2×2', group: 'plates', kind: 'slope', w: 2, d: 2, h: 3, weight: 4 },
-  { id: 's2x4', name: 'Скос 2×4', group: 'plates', kind: 'slope', w: 2, d: 4, h: 3, weight: 2 },
+  { id: 'p3x3', name: 'Плита 3×3', group: 'plates', kind: 'plate', w: 3, d: 3, h: 1, weight: 2 },
+
+  { id: 's2x2', name: 'Скос 2×2', group: 'shapes', kind: 'slope', w: 2, d: 2, h: 3, weight: 4 },
+  { id: 's2x4', name: 'Скос 2×4', group: 'shapes', kind: 'slope', w: 2, d: 4, h: 3, weight: 2 },
+  { id: 'slope1x2', name: 'Скос 1×2', group: 'shapes', kind: 'slope', w: 1, d: 2, h: 2, weight: 4 },
+  { id: 'cyl1', name: 'Цилиндр 1×1', group: 'shapes', kind: 'cylinder', w: 1, d: 1, h: 3, weight: 6 },
+  { id: 'cyl2', name: 'Цилиндр 2×2', group: 'shapes', kind: 'cylinder', w: 2, d: 2, h: 3, weight: 4 },
+  { id: 'cone1', name: 'Конус 1×1', group: 'shapes', kind: 'cone', w: 1, d: 1, h: 3, weight: 3 },
+  { id: 'dome2', name: 'Купол 2×2', group: 'shapes', kind: 'dome', w: 2, d: 2, h: 2, weight: 2 },
+  { id: 'arch1x4', name: 'Арка 1×4', group: 'shapes', kind: 'arch', w: 1, d: 4, h: 3, weight: 2 },
+  { id: 'roof2x2', name: 'Крыша 2×2', group: 'shapes', kind: 'roof', w: 2, d: 2, h: 3, weight: 2 },
+  { id: 'rplate1', name: 'Плита круглая 1×1', group: 'shapes', kind: 'roundPlate', w: 1, d: 1, h: 1, weight: 4 },
 
   { id: 'fig', name: 'Человечек', group: 'special', kind: 'figure', w: 2, d: 2, h: 10, fixed: true },
-  { id: 'wheelS', name: 'Колесо малое', group: 'special', kind: 'wheelS', w: 1, d: 1, h: 3, fixed: true },
-  { id: 'wheelL', name: 'Колесо большое', group: 'special', kind: 'wheelL', w: 2, d: 2, h: 5, fixed: true },
+  { id: 'wheelS', name: 'Колесо малое с осью', group: 'special', kind: 'wheelS', w: 1, d: 1, h: 3, fixed: true, studColor: 'dgray' },
+  { id: 'wheelL', name: 'Колесо большое с осью', group: 'special', kind: 'wheelL', w: 2, d: 2, h: 5, fixed: true, studColor: 'dgray' },
 
   { id: 'window', name: 'Окно', group: 'decor', kind: 'decor', decor: 'window', set: 'city', w: 2, d: 2, h: 3, fixed: true, decorCount: 4 },
   { id: 'door', name: 'Дверь', group: 'decor', kind: 'decor', decor: 'door', set: 'city', w: 2, d: 1, h: 3, fixed: true, decorCount: 2 },
@@ -62,9 +82,31 @@ export const ITEM_MAP = Object.fromEntries(ITEMS.map((i) => [i.id, i]));
 export const GROUPS = [
   { id: 'bricks', name: 'Кирпичи' },
   { id: 'plates', name: 'Плиты' },
+  { id: 'shapes', name: 'Формы' },
   { id: 'special', name: 'Особые' },
   { id: 'decor', name: 'Декор' },
 ];
+
+// Где у детали шипы: сетка клеток (в координатах детали, sx/sz могут быть дробными).
+export function itemStudCells(item) {
+  if (!item) return [];
+  const grid = [];
+  if (item.kind === 'brick' || item.kind === 'plate' || item.kind === 'arch') {
+    for (let x = 0; x < item.w; x++) for (let z = 0; z < item.d; z++) grid.push([x, z]);
+    return grid;
+  }
+  const cx = (item.w - 1) / 2;
+  const cz = (item.d - 1) / 2;
+  if (item.kind === 'cylinder' || item.kind === 'cone' || item.kind === 'dome' || item.kind === 'roundPlate') {
+    return [[cx, cz]];
+  }
+  if (item.kind === 'wheelS') return [[cx, cz]];
+  if (item.kind === 'wheelL') {
+    for (let x = 0; x < item.w; x++) for (let z = 0; z < item.d; z++) grid.push([x, z]);
+    return grid;
+  }
+  return grid;
+}
 
 export const PLANS = {
   basic: {
@@ -99,22 +141,22 @@ export function paletteFor(plan, unlockedSets = []) {
   const specialPieces = (plan.figures || 0) + (plan.wheelsS || 0) + (plan.wheelsL || 0);
   const brickBudget = Math.max(0, plan.pieces - specialPieces);
   const weighted = ITEMS.filter((i) => !i.set && i.weight);
-  const weightSum = weighted.reduce((a, i) => a + i.weight, 0);
+  const weightSum = weighted.reduce((a, i) => a + i.weight, 0) || 1;
 
-  let built = 0;
-  for (const item of weighted) {
-    const n = Math.max(0, Math.round((brickBudget * item.weight) / weightSum));
-    counts[item.id] = n;
-    built += n;
-  }
-  // Раскидываем погрешность округления по самым массовым деталям.
-  let diff = brickBudget - built;
-  while (diff !== 0) {
-    const target = weighted.reduce((a, b) => (counts[a.id] >= counts[b.id] ? a : b));
-    const step = diff > 0 ? 1 : -1;
-    if (counts[target.id] + step < 0) break;
-    counts[target.id] += step;
-    diff -= step;
+  // Каждому виду деталей — хотя бы по одной, остаток делим по весам.
+  const base = brickBudget >= weighted.length ? 1 : 0;
+  let rest = brickBudget - base * weighted.length;
+  const shares = weighted.map((item) => {
+    const exact = (rest * item.weight) / weightSum;
+    const whole = Math.floor(exact);
+    counts[item.id] = base + whole;
+    return { id: item.id, rem: exact - whole };
+  });
+  rest -= weighted.reduce((a, item) => a + (counts[item.id] - base), 0);
+  shares.sort((a, b) => b.rem - a.rem);
+  for (let i = 0; rest > 0 && shares.length; i = (i + 1) % shares.length) {
+    counts[shares[i].id]++;
+    rest--;
   }
 
   counts.fig = plan.figures || 0;
@@ -180,11 +222,45 @@ function figureSVG(color) {
   `;
 }
 
-function wheelSVG(radius, hub) {
+function roundSVG(color) {
+  return `<circle cx="45" cy="45" r="33" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>` +
+    `<circle cx="45" cy="45" r="16" fill="rgba(255,255,255,.22)"/>` +
+    `<circle cx="45" cy="43" r="10" fill="rgba(255,255,255,.24)"/>`;
+}
+
+function coneSVG(color) {
+  return `<ellipse cx="45" cy="72" rx="23" ry="7" fill="${color}" opacity=".75"/>` +
+    `<path d="M45 12 L68 72 H22 Z" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-linejoin="round"/>` +
+    `<circle cx="45" cy="18" r="5" fill="rgba(255,255,255,.32)"/>`;
+}
+
+function domeSVG(color) {
+  return `<path d="M11 66 A34 40 0 0 1 79 66 Z" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5"/>` +
+    `<rect x="11" y="62" width="68" height="10" rx="5" fill="${color}" stroke="rgba(255,255,255,.25)"/>` +
+    `<circle cx="45" cy="20" r="5" fill="rgba(255,255,255,.3)"/>`;
+}
+
+function archSVG(color) {
+  return `<path d="M18 78 V40 A27 27 0 0 1 72 40 V78 H54 V46 A9 9 0 0 0 36 46 V78 Z" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-linejoin="round"/>`;
+}
+
+function roofSVG(color) {
+  return `<polygon points="45,12 80,76 10,76" fill="${color}" stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-linejoin="round"/>` +
+    `<line x1="45" y1="12" x2="45" y2="76" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>`;
+}
+
+function wheelSVG(big) {
+  const r = big ? 24 : 20;
+  const bw = big ? 34 : 26;
+  const top = big ? 12 : 16;
+  const bottom = big ? 40 : 38;
   return `
-    <circle cx="44" cy="46" r="${radius}" fill="#22262e" stroke="#4a515e" stroke-width="3"/>
-    <circle cx="44" cy="46" r="${radius * 0.48}" fill="${hub}" stroke="rgba(0,0,0,.3)" stroke-width="2"/>
-    ${[0, 60, 120].map((a) => `<line x1="44" y1="46" x2="${44 + Math.cos((a * Math.PI) / 180) * radius * 0.8}" y2="${46 + Math.sin((a * Math.PI) / 180) * radius * 0.8}" stroke="#3b424f" stroke-width="3"/>`).join('')}
+    <circle cx="45" cy="${top - 4}" r="5" fill="#6b778a"/>
+    <rect x="${45 - bw / 2}" y="${top}" width="${bw}" height="${bottom - top}" rx="5" fill="#4c5666" stroke="rgba(255,255,255,.25)" stroke-width="1.5"/>
+    <circle cx="45" cy="60" r="${r}" fill="#22262e" stroke="#4a515e" stroke-width="3"/>
+    <circle cx="45" cy="60" r="${r * 0.48}" fill="#b7c0cc" stroke="rgba(0,0,0,.3)" stroke-width="2"/>
+    <circle cx="45" cy="60" r="${r * 0.18}" fill="#8e97a5"/>
+    ${[0, 60, 120].map((a) => `<line x1="45" y1="60" x2="${45 + Math.cos((a * Math.PI) / 180) * r * 0.42}" y2="${60 + Math.sin((a * Math.PI) / 180) * r * 0.42}" stroke="#6b778a" stroke-width="3"/>`).join('')}
   `;
 }
 
@@ -205,9 +281,14 @@ export function iconSVG(item, colorHex = '#d8382c') {
   let art = '';
   if (item.kind === 'brick' || item.kind === 'plate') art = bodySVG(item.w, item.d, colorHex);
   else if (item.kind === 'slope') art = bodySVG(item.w, item.d, colorHex, { slope: true });
+  else if (item.kind === 'cylinder' || item.kind === 'roundPlate') art = roundSVG(colorHex);
+  else if (item.kind === 'cone') art = coneSVG(colorHex);
+  else if (item.kind === 'dome') art = domeSVG(colorHex);
+  else if (item.kind === 'arch') art = archSVG(colorHex);
+  else if (item.kind === 'roof') art = roofSVG(colorHex);
   else if (item.kind === 'figure') art = figureSVG(colorHex);
-  else if (item.kind === 'wheelS') art = wheelSVG(19, '#b7c0cc');
-  else if (item.kind === 'wheelL') art = wheelSVG(26, '#b7c0cc');
+  else if (item.kind === 'wheelS') art = wheelSVG(false);
+  else if (item.kind === 'wheelL') art = wheelSVG(true);
   else art = DECOR_ART[item.decor] || '';
   return `<svg viewBox="0 0 90 90" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${art}</svg>`;
 }

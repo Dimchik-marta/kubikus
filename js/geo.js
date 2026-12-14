@@ -25,6 +25,13 @@ function box(w, h, d, hex, x = 0, y = 0, z = 0) {
   return paint(g, hex);
 }
 
+// Заготовка без цвета для цветных деталей (окрашиваются цветом экземпляра).
+function rawBox(w, h, d, x = 0, y = 0, z = 0) {
+  const g = new THREE.BoxGeometry(w, h, d);
+  g.translate(x, y + h / 2, z);
+  return g;
+}
+
 function cyl(rTop, rBot, h, seg, hex, x = 0, y = 0, z = 0, axis = 'y') {
   const g = new THREE.CylinderGeometry(rTop, rBot, h, seg);
   if (axis === 'x') g.rotateZ(Math.PI / 2);
@@ -70,6 +77,61 @@ function slopeBody(item) {
   return g;
 }
 
+function cylinderBody(item) {
+  const radius = Math.min(item.w, item.d) / 2 - 0.035;
+  const h = item.h - 0.035;
+  const g = new THREE.CylinderGeometry(radius, radius, h, 28, 1);
+  g.translate(0, h / 2, 0);
+  return g;
+}
+
+function coneBody(item) {
+  const radius = Math.min(item.w, item.d) / 2 - 0.035;
+  const h = item.h - 0.035;
+  const g = new THREE.CylinderGeometry(radius * 0.34, radius, h, 26, 1);
+  g.translate(0, h / 2, 0);
+  return g;
+}
+
+function domeBody(item) {
+  const radius = Math.min(item.w, item.d) / 2 - 0.035;
+  const top = item.h - 0.035;
+  const dome = new THREE.SphereGeometry(radius, 28, 14, 0, Math.PI * 2, 0, Math.PI / 2);
+  dome.scale(1, top / radius, 1);
+  const base = new THREE.CylinderGeometry(radius, radius, 0.12, 28, 1);
+  base.translate(0, 0.06, 0);
+  const g = mergeGeometries([dome, base], false);
+  if (!g) throw new Error('merge failed');
+  g.computeVertexNormals();
+  return g;
+}
+
+function archBody(item) {
+  const gap = 0.04;
+  const legW = Math.min(0.55, item.d / 5);
+  const beamH = Math.min(1.2, item.h * 0.4);
+  const parts = [
+    rawBox(item.w - gap, beamH, item.d - gap, 0, item.h - beamH, 0),
+    rawBox(item.w - gap, item.h - beamH, legW, 0, 0, -item.d / 2 + legW / 2 + gap / 2),
+    rawBox(item.w - gap, item.h - beamH, legW, 0, 0, item.d / 2 - legW / 2 - gap / 2),
+  ];
+  return merge(parts);
+}
+
+function roofBody(item) {
+  const { w, d, h } = item;
+  const shape = new THREE.Shape();
+  shape.moveTo(-d / 2 + 0.02, 0);
+  shape.lineTo(d / 2 - 0.02, 0);
+  shape.lineTo(0, h - 0.02);
+  shape.closePath();
+  const g = new THREE.ExtrudeGeometry(shape, { depth: w - 0.04, bevelEnabled: false, curveSegments: 1 });
+  g.translate(0, 0, -(w - 0.04) / 2);
+  g.rotateY(-Math.PI / 2);
+  g.computeVertexNormals();
+  return g;
+}
+
 export function studGeometry() {
   if (cache.has('stud')) return cache.get('stud');
   const parts = [];
@@ -91,22 +153,30 @@ function wheelGeometry(item) {
   const key = `wheel:${item.id}`;
   if (cache.has(key)) return cache.get(key);
   const big = item.kind === 'wheelL';
-  const r = big ? 1.42 : 1.05;
-  const width = big ? 1.05 : 0.72;
-  const tire = new THREE.TorusGeometry(r, big ? 0.4 : 0.3, 12, 28);
+  const outerR = big ? 1.45 : 1.0;
+  const tube = big ? 0.34 : 0.25;
+  const r = outerR - tube;
+  const tireW = big ? 0.86 : 0.62;
+  const cy = outerR;
+  const tire = new THREE.TorusGeometry(r, tube, 12, 30);
   tire.rotateY(Math.PI / 2);
-  tire.translate(0, r + 0.05, 0);
+  tire.translate(0, cy, 0);
   paint(tire, '#23262d');
-  const hub = cyl(r * 0.52, r * 0.52, width * 1.02, 18, '#b9c1cc', 0, r + 0.05, 0, 'x');
-  const inner = cyl(r * 0.24, r * 0.24, width * 1.1, 12, '#8e97a5', 0, r + 0.05, 0, 'x');
-  const parts = [tire, hub, inner];
+  const hub = cyl(r * 0.52, r * 0.52, tireW * 1.02, 18, '#b9c1cc', 0, cy, 0, 'x');
+  const inner = cyl(r * 0.24, r * 0.24, tireW * 1.1, 12, '#8e97a5', 0, cy, 0, 'x');
+  const axle = cyl(0.1, 0.1, tireW + 0.36, 10, '#d6dde8', 0, cy, 0, 'x');
+  const parts = [tire, hub, inner, axle];
   for (let i = 0; i < 3; i++) {
-    const spoke = new THREE.BoxGeometry(width * 0.9, r * 0.9, 0.1);
+    const spoke = new THREE.BoxGeometry(tireW * 0.9, r * 0.9, 0.1);
     spoke.rotateX((i * Math.PI) / 3);
-    spoke.translate(0, r + 0.05, 0);
+    spoke.translate(0, cy, 0);
     paint(spoke, '#9aa4b2');
     parts.push(spoke);
   }
+  // Ось-платформа над колесом: на её шипы ставится корпус, а колесо даёт зазор до земли.
+  const mountH = item.h - outerR * 2;
+  parts.push(box(item.w - 0.1, mountH, item.d - 0.1, '#4c5666', 0, outerR * 2, 0));
+  parts.push(cyl(0.26, 0.3, 0.34, 14, '#39404d', 0, outerR * 2 - 0.1, 0));
   const g = merge(parts);
   cache.set(key, g);
   return g;
@@ -297,6 +367,22 @@ export function itemGeometry(item) {
       break;
     case 'slope':
       g = slopeBody(item);
+      break;
+    case 'cylinder':
+    case 'roundPlate':
+      g = cylinderBody(item);
+      break;
+    case 'cone':
+      g = coneBody(item);
+      break;
+    case 'dome':
+      g = domeBody(item);
+      break;
+    case 'arch':
+      g = archBody(item);
+      break;
+    case 'roof':
+      g = roofBody(item);
       break;
     case 'letter':
       g = letterGeometry();

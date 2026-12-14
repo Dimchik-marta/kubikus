@@ -6,7 +6,7 @@ import {
 import {
   state, subscribe, save, addBrick, removeBrick, paintBrick, restoreBrick,
   moveBrick, rotateBrick,
-  undo, redo, canUndo, canRedo, clearModel, setField, usedCount, canAdd,
+  undo, redo, canUndo, canRedo, clearModel, setField, usedCount, canAdd, itemAllowance,
   validatePlacement, modelStats, dailyProgress, claimDaily, buySet,
   saveSlot, loadSlot, deleteSlot, exportModel, importModel, addBricksBatch,
 } from './store.js';
@@ -14,6 +14,7 @@ import {
   config, loadConfig, resolveAccess, setLocalSubMode, activatePlan, extendTrial, resetTrial,
   verifyAdmin, setAdminPassword, generateCode, redeemCode, orderCode, formatLeft,
   subscriptionModeOn, DEFAULT_ADMIN_PASSWORD,
+  payments, paymentsReady, createOrder, fetchOrder, lastOrder,
 } from './access.js';
 import { Studio } from './engine.js';
 import { registerLetterItems, registerLetterItem, letterType, layoutWord } from './words.js';
@@ -51,7 +52,7 @@ function lockReason() {
 
 function usedTotal() {
   let n = 0;
-  for (const item of ITEMS) n += usedCount(item.id);
+  for (const item of ITEMS) if (!item.free) n += usedCount(item.id);
   return n;
 }
 
@@ -75,6 +76,12 @@ async function init() {
   updateUndoRedo();
   renderFieldButtons();
   updateDailyDot();
+
+  const paidLabel = new URLSearchParams(location.search).get('paid');
+  if (paidLabel && /^[0-9a-f]{16}$/i.test(paidLabel)) {
+    history.replaceState(null, '', location.pathname + location.hash);
+    watchOrder(paidLabel.toLowerCase());
+  }
 
   studio = new Studio($('#scene'), {
     validate: ({ item, x, z, level, rot, uid }) => {
@@ -205,6 +212,7 @@ function openWords() {
       </div>
       <p style="margin-top:14px;font-size:12px;color:var(--muted-2)">
         Подсказка: включите вид «Сверху», чтобы читать слово как на плакате. Буквы можно перекрашивать и удалять как обычные детали.
+        А чтобы выложить слово самому, выберите «Плиту 1×1» во вкладке «Плиты» справа — каждая плитка ставится отдельно, как пиксель.
       </p>
     `,
     onMount: (body) => {
@@ -377,16 +385,17 @@ function renderPalette() {
 
   list.innerHTML = items.map((item) => {
     const allowed = isItemUnlocked(item, unlocked);
+    const free = !!item.free;
     const total = palette.counts[item.id] || 0;
-    const left = Math.max(0, total - usedCount(item.id));
+    const left = free ? Infinity : Math.max(0, total - usedCount(item.id));
     const isActive = selectedType === item.id;
-    const zero = left <= 0 || !allowed || !!locked;
+    const zero = free ? false : (left <= 0 || !allowed || !!locked);
     const cls = ['item', isActive ? 'active' : '', zero ? 'zero' : '', !allowed ? 'locked' : ''].filter(Boolean).join(' ');
     const flag = !allowed ? '<span class="lock-flag">в наборе</span>' : '';
-    return `<button class="${cls}" data-type="${item.id}" ${!allowed ? 'data-locked="1"' : ''}>
+    return `<button class="${cls}" data-type="${item.id}" ${!allowed ? 'data-locked="1"' : ''} title="${free ? 'Бесплатно: не тратит запас деталей' : ''}">
       ${iconSVG(item, colorHex)}
       <span class="nm">${item.name}</span>
-      <span class="ct">${allowed ? left : '—'}</span>
+      <span class="ct">${allowed ? (free ? '∞' : left) : '—'}</span>
       ${flag}
     </button>`;
   }).join('');
@@ -413,7 +422,7 @@ function selectItem(type) {
     openSubscribe();
     return;
   }
-  if ((palette.counts[type] || 0) - usedCount(type) <= 0) {
+  if (itemAllowance(palette.counts, type) - usedCount(type) <= 0) {
     toast('Эта деталь закончилась', 'bad', 'error');
     sound.error();
     return;
@@ -500,6 +509,14 @@ const TOOL_HINTS = {
 };
 
 const ARROW_STEPS = { arrowleft: [-1, 0], arrowright: [1, 0], arrowup: [0, -1], arrowdown: [0, 1] };
+
+// Горячие клавиши по физической клавише (e.code): работают и в русской, и в английской раскладке.
+const KEY_BY_CODE = {
+  KeyB: 'b', KeyP: 'p', KeyX: 'x', KeyM: 'm', KeyW: 'w', KeyR: 'r', KeyZ: 'z', KeyY: 'y',
+};
+function hotkeyName(e) {
+  return KEY_BY_CODE[e.code] || String(e.key || '').toLowerCase();
+}
 
 function updateToolState() {
   const tool = studio?.tool || 'build';
@@ -600,12 +617,26 @@ function planFeatures(id) {
   return (list[id] || []).map((t) => `<li>${t}</li>`).join('');
 }
 
-function openSubscribe() {
+function supportLinksHTML() {
+  const links = payments.support.links;
+  if (!links.length) return '';
+  return `<div class="support">
+    <b>Поддержать автора</b>
+    <p class="note">${payments.support.note || 'Игра работает и без подписки. Если хочется сказать спасибо — можно угостить автора кофе.'}</p>
+    <div class="row">${links.map((link) => `<a class="btn" href="${link.url}" target="_blank" rel="noopener">${link.label}</a>`).join('')}</div>
+  </div>`;
+}
+
+function openSubscribe(resumeLabel = null) {
+  const auto = paymentsReady();
   const sub = access.mode === 'trial'
     ? `Пробный доступ ещё ${formatLeft(access.daysLeft)}.`
     : access.mode === 'active'
       ? `Сейчас активен тариф «${access.plan.name}». Продление добавит дни к текущему сроку.`
       : 'Выберите тариф, чтобы снова строить.';
+  const note = auto
+    ? '<p class="note">Оплата проходит на ЮMoney. Как только перевод придёт, код активации появится в этом окне — вводить ничего не нужно.</p>'
+    : `<p class="note">Онлайн-оплата пока не подключена. Оформите заказ и передайте код заказа ${config.contact} — после оплаты вам выдадут код активации.</p>`;
   const body = `
     <div class="plans">${PLAN_ORDER.map((id) => {
       const p = PLANS[id];
@@ -614,9 +645,9 @@ function openSubscribe() {
       return `<div class="plan ${featured ? 'featured' : ''}">
         ${featured ? '<div class="plan-badge-top">Максимум</div>' : ''}
         <h3>${p.name}</h3>
-        <div class="price">${price} ₽ <small>/ неделя</small></div>
+        <div class="price">${price} ₽ <small>/ ${config.defaultPlanDays} дней</small></div>
         <ul>${planFeatures(id)}</ul>
-        <button class="btn ${featured ? 'gold' : 'primary'}" data-plan="${id}">Оформить</button>
+        <button class="btn ${featured ? 'gold' : 'primary'}" data-plan="${id}">${auto ? 'Оплатить' : 'Оформить'}</button>
       </div>`;
     }).join('')}</div>
     <div class="field">
@@ -626,8 +657,8 @@ function openSubscribe() {
         <button class="btn" id="actBtn">Активировать</button>
       </div>
     </div>
-    <p class="note">Онлайн-оплата пока не подключена. Оформите заказ — вы получите код заказа, передайте его ${config.contact}, и после оплаты вам выдадут код активации.</p>
-    <p class="note">Можно оплатить переводом: сумма — ${config.plans.basic.price}–${config.plans.max.price} ₽ за неделю. Подписка активируется вручную администратором.</p>
+    ${note}
+    ${supportLinksHTML()}
   `;
   openModal({
     title: 'Подписка «Кубикус»',
@@ -636,12 +667,213 @@ function openSubscribe() {
     size: 'wide',
     onMount: (bodyEl) => {
       bodyEl.querySelectorAll('[data-plan]').forEach((b) => {
-        b.addEventListener('click', () => openPayment(b.dataset.plan));
+        b.addEventListener('click', () => {
+          if (auto) startCheckout(b.dataset.plan);
+          else openPayment(b.dataset.plan);
+        });
       });
       const act = () => applyCode(bodyEl.querySelector('#actCode').value);
       bodyEl.querySelector('#actBtn').addEventListener('click', act);
       bodyEl.querySelector('#actCode').addEventListener('keydown', (e) => {
         if (e.key === 'Enter') act();
+      });
+    },
+  });
+  if (resumeLabel) watchOrder(resumeLabel);
+}
+
+function submitQuickpay(params) {
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = 'https://yoomoney.ru/quickpay/confirm.xml';
+  form.target = '_blank';
+  form.rel = 'noopener';
+  for (const [name, value] of Object.entries(params)) {
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.appendChild(input);
+  }
+  document.body.appendChild(form);
+  form.submit();
+  setTimeout(() => form.remove(), 0);
+}
+
+function openPayWindow(order) {
+  if (order.payParams) submitQuickpay(order.payParams);
+  else if (order.payUrl) window.open(order.payUrl, '_blank', 'noopener');
+}
+
+function startCheckout(planId) {
+  const plan = PLANS[planId];
+  const price = config.plans[planId]?.price || plan.price;
+  const st = { label: null, timer: null, stopped: false };
+  const view = openModal({
+    title: `Оплата тарифа «${plan.name}»`,
+    subtitle: `${price} ₽ · ${config.defaultPlanDays} дней доступа`,
+    size: 'small',
+    body: '<div class="paybox"><span class="spin"></span><span>Готовим счёт…</span></div>',
+    onClose: () => {
+      st.stopped = true;
+      clearTimeout(st.timer);
+    },
+  });
+  createOrder(planId).then((order) => {
+    if (st.stopped) return;
+    st.label = order.label;
+    renderPayState(view.body, order, st);
+  }).catch(() => {
+    if (st.stopped) return;
+    view.body.innerHTML = '<p class="note warn">Не удалось создать счёт. Проверьте интернет и нажмите «Оплатить» ещё раз.</p>';
+  });
+}
+
+async function watchOrder(label) {
+  let res = null;
+  try {
+    res = await fetchOrder(label);
+  } catch (_) {
+    res = null;
+  }
+  const known = lastOrder();
+  const planId = (res && res.plan) || (known && known.label === label ? known.plan : 'basic');
+  const st = { label, timer: null, stopped: false };
+  const view = openModal({
+    title: res && res.status === 'paid' ? 'Оплата получена' : 'Проверка оплаты',
+    subtitle: `Заказ ${label}`,
+    size: 'small',
+    body: '<div class="paybox"><span class="spin"></span><span>Проверяем заказ…</span></div>',
+    onClose: () => {
+      st.stopped = true;
+      clearTimeout(st.timer);
+    },
+  });
+  if (res && res.status === 'paid') {
+    showPaid(view.body, res, st);
+    return;
+  }
+  renderPayState(view.body, {
+    label, plan: planId, amount: config.plans[planId]?.price, days: config.defaultPlanDays,
+  }, st);
+}
+
+function renderPayState(bodyEl, order, st) {
+  const planId = order.plan || 'basic';
+  const plan = PLANS[planId] || PLANS.basic;
+  const sum = order.amount || config.plans[planId]?.price || plan.price;
+  const days = order.days || config.defaultPlanDays;
+  bodyEl.innerHTML = `
+    <div class="paybox">
+      <div class="pay-sum">${sum} ₽</div>
+      <div class="pay-sub">тариф «${plan.name}» · ${days} дней</div>
+      ${order.payUrl ? '<button class="btn primary wide" id="payGo">Перейти к оплате</button>' : ''}
+      <div class="pay-meta">
+        <span>Заказ <code>${order.label}</code></span>
+        ${order.payUrl ? '<button class="btn sm ghost" id="payCopyLink">Ссылка</button>' : ''}
+      </div>
+      <div class="pay-state" id="payState"><span class="spin"></span><span>Ожидаем оплату…</span></div>
+      <div class="row pay-actions">
+        <button class="btn sm" id="payCheck">Проверить оплату</button>
+        <button class="btn sm ghost" id="payHaveCode">У меня уже есть код</button>
+      </div>
+    </div>
+    <p class="note">Код активации появится здесь автоматически после перевода. Окно можно не закрывать.</p>
+  `;
+
+  const go = bodyEl.querySelector('#payGo');
+  if (go) go.addEventListener('click', () => openPayWindow(order));
+  const copy = bodyEl.querySelector('#payCopyLink');
+  if (copy) copy.addEventListener('click', async () => {
+    const ok = await copyText(order.payUrl);
+    toast(ok ? 'Ссылка на оплату скопирована' : 'Не удалось скопировать', ok ? 'good' : 'bad');
+  });
+  bodyEl.querySelector('#payCheck').addEventListener('click', () => tick(true));
+  bodyEl.querySelector('#payHaveCode').addEventListener('click', () => openSubscribe());
+
+  const setState = (html) => {
+    const node = bodyEl.querySelector('#payState');
+    if (node) node.innerHTML = html;
+  };
+
+  async function tick(manual) {
+    if (st.stopped) return;
+    clearTimeout(st.timer);
+    try {
+      const res = await fetchOrder(order.label);
+      if (st.stopped) return;
+      if (res.status === 'paid') {
+        showPaid(bodyEl, res, st);
+        return;
+      }
+      if (res.status === 'expired' || res.status === 'unknown') {
+        setState('<span class="pay-bad">Счёт устарел — создайте новый в разделе тарифов.</span>');
+        return;
+      }
+      if (manual) setState('<span class="spin"></span><span>Оплата ещё не пришла. Продолжаем проверять…</span>');
+    } catch (_) {
+      if (manual) setState('<span class="pay-bad">Сервер недоступен — попробуйте позже.</span>');
+    }
+    st.timer = setTimeout(() => tick(false), payments.pollSeconds * 1000);
+  }
+  tick(false);
+}
+
+function showPaid(bodyEl, res, st) {
+  st.stopped = true;
+  clearTimeout(st.timer);
+  const plan = PLANS[res.plan] || PLANS.basic;
+  bodyEl.innerHTML = `
+    <div class="paybox paid">
+      <div class="pay-ok"><span class="ico">${ICONS.check}</span> Оплата получена</div>
+      <div class="pay-sub">тариф «${plan.name}» · ${res.days} дней</div>
+      <div class="pay-code-label">Код активации</div>
+      <code class="pay-code">${res.code}</code>
+      <button class="btn primary wide" id="payActivate">Активировать сейчас</button>
+      <button class="btn ghost wide" id="payCopyCode">Скопировать код</button>
+    </div>
+    <p class="note">Код сохранён в этом браузере: если закрыть окно, его можно ввести вручную в разделе «Подписка».</p>
+  `;
+  bodyEl.querySelector('#payActivate').addEventListener('click', () => applyCode(res.code));
+  bodyEl.querySelector('#payCopyCode').addEventListener('click', async () => {
+    const ok = await copyText(res.code);
+    toast(ok ? 'Код скопирован' : 'Не удалось скопировать', ok ? 'good' : 'bad');
+  });
+  sound.unlock();
+  confetti(0.6);
+}
+
+function openSupport() {
+  const links = payments.support.links;
+  const wallet = payments.yoomoneyWallet;
+  const body = `
+    <p class="note">${payments.support.note || 'Игра работает и без подписки. Если хочется сказать спасибо — можно угостить автора кофе.'}</p>
+    ${links.length ? `<div class="row">${links.map((link) => `<a class="btn primary" href="${link.url}" target="_blank" rel="noopener">${link.label}</a>`).join('')}</div>` : ''}
+    ${wallet ? `<div class="field">
+      <label>Или переводом на ЮMoney</label>
+      <div class="row">
+        <input id="supSum" class="input grow" type="number" min="10" step="10" value="100">
+        <button class="btn" id="supGo">Перевести</button>
+      </div>
+      <p class="hint-sm">Перевод идёт напрямую автору и не выдаёт код активации.</p>
+    </div>` : ''}
+  `;
+  openModal({
+    title: 'Поддержать «Кубикус»',
+    subtitle: 'Спасибо, что играете',
+    body,
+    size: 'small',
+    onMount: (bodyEl) => {
+      const go = bodyEl.querySelector('#supGo');
+      if (!go) return;
+      go.addEventListener('click', () => {
+        const sum = Math.max(10, Math.round(Number(bodyEl.querySelector('#supSum').value) || 0));
+        submitQuickpay({
+          receiver: wallet,
+          'quickpay-form': 'button',
+          targets: 'Поддержка Кубикуса',
+          sum: `${sum}.00`,
+        });
       });
     },
   });
@@ -1176,8 +1408,9 @@ function buildToolbar() {
   $('#btnGallery').addEventListener('click', openGallery);
   $('#btnWords').addEventListener('click', openWords);
   $('#btnAdmin').addEventListener('click', openAdmin);
-  $('#lockPay').addEventListener('click', openSubscribe);
-  $('#lockCode').addEventListener('click', openSubscribe);
+  $('#btnSupport').addEventListener('click', openSupport);
+  $('#lockPay').addEventListener('click', () => openSubscribe());
+  $('#lockCode').addEventListener('click', () => openSubscribe());
   $('#lockNew').addEventListener('click', async () => {
     const ok = await askConfirm('Начать новую постройку?', 'Текущая постройка будет очищена, поле уменьшится до доступного. Сохранённые копии в галерее останутся.', 'Начать заново');
     if (!ok) return;
@@ -1206,7 +1439,7 @@ function buildToolbar() {
     if (isModalOpen()) return;
     const tag = (e.target && e.target.tagName) || '';
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-    const k = e.key.toLowerCase();
+    const k = hotkeyName(e);
     if (studio && (studio.tool === 'move' || studio.held)) {
       const arrow = ARROW_STEPS[k];
       if (arrow) {

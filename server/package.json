@@ -1,0 +1,16 @@
+{
+  "name": "kubikus-pay",
+  "version": "1.0.0",
+  "private": true,
+  "main": "index.js",
+  "description": "Приём платежей для игры «Кубикус»: ЮMoney + коды активации",
+  "scripts": {
+    "test": "node --test tests/"
+  },
+  "dependencies": {
+    "ydb-sdk": "^5.11.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

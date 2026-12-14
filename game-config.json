@@ -5,8 +5,34 @@
   "contact": "администратору игры (контакты указаны в описании проекта)",
   "paymentNote": "Онлайн-оплата пока не подключена. Нажмите «Оформить», скопируйте код заказа и передайте его администратору. После оплаты вы получите код активации — введите его здесь, и подписка включится сразу.",
   "plans": {
-    "basic": { "price": 50 },
-    "pro": { "price": 100 },
-    "max": { "price": 150 }
+    "basic": {
+      "price": 50
+    },
+    "pro": {
+      "price": 100
+    },
+    "max": {
+      "price": 150
+    }
+  },
+  "payments": {
+    "enabled": true,
+    "apiUrl": "https://functions.yandexcloud.net/d4e7aaku2vkejp4r1d73",
+    "yoomoneyWallet": "4100119709926805",
+    "codeSecret": "L7EGpMeuEdkp3bMFLd1EaeGhUmYJyw69",
+    "pollSeconds": 5,
+    "support": {
+      "note": "Игра работает и без подписки. Если хочется сказать спасибо — угостите автора кофе.",
+      "links": [
+        {
+          "label": "Boosty",
+          "url": "https://boosty.to/dcollaram"
+        },
+        {
+          "label": "CloudTips",
+          "url": "https://pay.cloudtips.ru/p/d140435e"
+        }
+      ]
+    }
   }
 }

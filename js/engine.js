@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { COLOR_MAP, ITEM_MAP } from './catalog.js';
+import { COLOR_MAP, ITEM_MAP, itemStudCells } from './catalog.js';
 import { buildOccupancy, footprint } from './rules.js';
 import { createBodyMaterial, createFixedMaterial, itemGeometry, studGeometry } from './geo.js';
 
@@ -417,20 +417,20 @@ export class Studio {
       bucket.mesh.count = idx + 1;
       bucket.entries[idx] = b;
 
-      if (item.kind === 'brick' || item.kind === 'plate') {
+      const cells = itemStudCells(item);
+      if (cells.length) {
         const rot = ((b.rot || 0) % 4 + 4) % 4;
         const cos = [1, 0, -1, 0][rot];
         const sin = [0, 1, 0, -1][rot];
         const cx = b.x + f.w / 2 - N / 2;
         const cz = b.z + f.d / 2 - N / 2;
-        for (let sx = 0; sx < item.w; sx++) {
-          for (let sz = 0; sz < item.d; sz++) {
-            const lx = sx - (item.w - 1) / 2;
-            const lz = sz - (item.d - 1) / 2;
-            const dx = lx * cos + lz * sin;
-            const dz = -lx * sin + lz * cos;
-            studs.push({ x: cx + dx, y: b.level + item.h, z: cz + dz, color: b.color });
-          }
+        const studColor = item.fixed ? (item.studColor || 'dgray') : b.color;
+        for (const [sx, sz] of cells) {
+          const lx = sx - (item.w - 1) / 2;
+          const lz = sz - (item.d - 1) / 2;
+          const dx = lx * cos + lz * sin;
+          const dz = -lx * sin + lz * cos;
+          studs.push({ x: cx + dx, y: b.level + item.h, z: cz + dz, color: studColor });
         }
       }
     }
@@ -525,16 +525,15 @@ export class Studio {
     edges.userData.sharedMaterial = true;
     group.add(edges);
 
-    if (item.kind === 'brick' || item.kind === 'plate') {
+    const studCells = itemStudCells(item);
+    if (studCells.length) {
       const sg = studGeometry();
-      for (let sx = 0; sx < item.w; sx++) {
-        for (let sz = 0; sz < item.d; sz++) {
-          const s = new THREE.Mesh(sg, this.ghostValidMaterial);
-          s.userData.shared = true;
-          s.userData.sharedMaterial = true;
-          s.position.set(sx - (item.w - 1) / 2, item.h, sz - (item.d - 1) / 2);
-          group.add(s);
-        }
+      for (const [sx, sz] of studCells) {
+        const s = new THREE.Mesh(sg, this.ghostValidMaterial);
+        s.userData.shared = true;
+        s.userData.sharedMaterial = true;
+        s.position.set(sx - (item.w - 1) / 2, item.h, sz - (item.d - 1) / 2);
+        group.add(s);
       }
     }
     group.renderOrder = 5;
