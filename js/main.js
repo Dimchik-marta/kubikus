@@ -199,6 +199,20 @@ function stampWord(text) {
   toast(`Слово «${[...text.toUpperCase()].join('')}» собрано`, 'good', 'check');
 }
 
+function prepareManualLetters() {
+  if (lockReason()) return openSubscribe();
+  activeGroup = 'plates';
+  state.settings.group = activeGroup;
+  save();
+  $$('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.group === activeGroup));
+  renderPalette();
+  selectItem('p1x1');
+  if (window.matchMedia('(max-width: 900px)').matches) $('#palette').classList.add('open');
+  const top = document.querySelector('.viewbar button[data-view="top"]');
+  if (top) top.click();
+  toast('Выложите слово плитками 1×1: каждая плитка — как пиксель', 'info');
+}
+
 function openWords() {
   if (lockReason()) return openSubscribe();
   openModal({
@@ -208,11 +222,12 @@ function openWords() {
       <div class="field"><label>Слово</label><input id="wordInput" class="input" maxlength="24" placeholder="ПРИВЕТ" value=""></div>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" id="wordPlace">Поставить на поле</button>
+        <button class="btn gold" id="wordManual">Выложить вручную</button>
         <button class="btn ghost" id="wordErase">Убрать все буквы</button>
       </div>
       <p style="margin-top:14px;font-size:12px;color:var(--muted-2)">
         Подсказка: включите вид «Сверху», чтобы читать слово как на плакате. Буквы можно перекрашивать и удалять как обычные детали.
-        А чтобы выложить слово самому, выберите «Плиту 1×1» во вкладке «Плиты» справа — каждая плитка ставится отдельно, как пиксель.
+        А чтобы выложить слово самому, нажмите «Выложить вручную» — включится бесплатная «Плита 1×1», каждая плитка ставится отдельно, как пиксель.
       </p>
     `,
     onMount: (body) => {
@@ -224,6 +239,10 @@ function openWords() {
       };
       body.querySelector('#wordPlace').addEventListener('click', run);
       input.addEventListener('keydown', (e) => { if (e.key === 'Enter') run(); });
+      body.querySelector('#wordManual').addEventListener('click', () => {
+        closeModal();
+        prepareManualLetters();
+      });
       body.querySelector('#wordErase').addEventListener('click', () => {
         const letters = state.model.bricks.filter((b) => String(b.type).startsWith('ltr:'));
         if (!letters.length) {
