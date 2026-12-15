@@ -12,6 +12,7 @@ process.env.YOOMONEY_NOTIFY_SECRET = 'local-notify';
 process.env.YOOMONEY_WALLET = '4100111111111111';
 process.env.RETURN_URL = 'http://localhost:4173/index.html';
 process.env.PLAN_DAYS = '7';
+process.env.ADMIN_PASSWORD = 'local-admin-test';
 
 const { handler } = require('../server/index');
 

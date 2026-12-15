@@ -8,8 +8,6 @@ const DAY = 86400000;
 // иначе коды, выданные сервером, не пройдут проверку в браузере.
 const DEFAULT_CODE_SECRET = 'kubikus/offline-activation/2026-01';
 
-export const DEFAULT_ADMIN_PASSWORD = 'kubikus2026';
-
 export const DEFAULT_CONFIG = {
   subscriptionMode: true,
   trialDays: 5,
@@ -73,15 +71,35 @@ export async function loadConfig() {
   } catch (_) {
     /* офлайн — работаем на значениях по умолчанию */
   }
+  await loadGlobalSettings();
   return config;
+}
+
+function apiUrlAllowed() {
+  const url = payments.apiUrl || '';
+  return (/^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/i.test(url)) && !url.includes('PLACEHOLDER');
+}
+
+// Глобальный переключатель подписки хранится на сервере, поэтому действует на всех игроков.
+export async function loadGlobalSettings() {
+  if (!apiUrlAllowed()) return false;
+  try {
+    const data = await apiRequest(apiEndpoint('settings'));
+    if (typeof data.subscriptionMode === 'boolean') {
+      const changed = config.subscriptionMode !== data.subscriptionMode;
+      config.subscriptionMode = data.subscriptionMode;
+      return changed;
+    }
+  } catch (_) {
+    /* сервер недоступен — остаёмся на значении из game-config.json */
+  }
+  return false;
 }
 
 // Автоматическая оплата включается только с настоящим адресом функции:
 // заглушка в конфиге оставляет ручной режим с кодами от администратора.
 export function paymentsReady() {
-  const url = payments.apiUrl || '';
-  const allowed = /^https:\/\//i.test(url) || /^http:\/\/(localhost|127\.0\.0\.1)(:|\/)/i.test(url);
-  return !!payments.enabled && allowed && !url.includes('PLACEHOLDER');
+  return !!payments.enabled && apiUrlAllowed();
 }
 
 function apiEndpoint(action, params = {}) {
@@ -134,13 +152,7 @@ export function lastOrder() {
 }
 
 export function subscriptionModeOn() {
-  if (state.admin.localSubMode !== null && state.admin.localSubMode !== undefined) return !!state.admin.localSubMode;
   return !!config.subscriptionMode;
-}
-
-export function setLocalSubMode(value) {
-  state.admin.localSubMode = value;
-  save();
 }
 
 export function resolveAccess() {
@@ -199,21 +211,32 @@ export function resetTrial() {
 
 /* --------------------------------------------------------------- пароли */
 
-export async function sha256(text) {
-  const data = new TextEncoder().encode(text);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, '0')).join('');
+export async function adminLogin(password) {
+  const data = await apiRequest(apiEndpoint('admin'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'login', password }),
+  });
+  if (typeof data.subscriptionMode === 'boolean') config.subscriptionMode = data.subscriptionMode;
+  return data;
 }
 
-export async function verifyAdmin(password) {
-  if (!password) return false;
-  if (!state.admin.passwordHash) return password === DEFAULT_ADMIN_PASSWORD;
-  return (await sha256(password)) === state.admin.passwordHash;
+export async function adminSetSubscriptionMode(subscriptionMode, password) {
+  const data = await apiRequest(apiEndpoint('admin'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'set', subscriptionMode: !!subscriptionMode, password }),
+  });
+  if (typeof data.subscriptionMode === 'boolean') config.subscriptionMode = data.subscriptionMode;
+  return data;
 }
 
-export async function setAdminPassword(password) {
-  state.admin.passwordHash = await sha256(password);
-  save();
+export async function adminChangePassword(password, newPassword) {
+  return apiRequest(apiEndpoint('admin'), {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action: 'password', password, newPassword }),
+  });
 }
 
 /* ------------------------------------------------------- коды активации */

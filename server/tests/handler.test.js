@@ -14,6 +14,7 @@ process.env.YOOMONEY_NOTIFY_SECRET = 'notify-secret';
 process.env.YOOMONEY_WALLET = '4100111111111111';
 process.env.RETURN_URL = 'https://example.test/kubikus/';
 process.env.PLAN_DAYS = '7';
+process.env.ADMIN_PASSWORD = 'owner-password-123';
 
 const { handler } = require('../index');
 const { resetStore } = require('../store');
@@ -189,4 +190,48 @@ test('notify accepts hash variant with withdraw_amount', async () => {
   assert.strictEqual(res.statusCode, 200);
   const status = parse(await call('status', { query: { order: order.label } }));
   assert.strictEqual(status.status, 'paid');
+});
+
+const adminCall = (payload) => call('admin', { method: 'POST', body: JSON.stringify(payload) });
+
+test('settings defaults to null (use game-config.json)', async () => {
+  const res = await call('settings');
+  assert.strictEqual(res.statusCode, 200);
+  assert.deepStrictEqual(parse(res), { subscriptionMode: null });
+});
+
+test('admin rejects wrong password', async () => {
+  const res = await adminCall({ action: 'login', password: 'wrong' });
+  assert.strictEqual(res.statusCode, 403);
+  assert.strictEqual(parse(res).error, 'bad-password');
+});
+
+test('admin login succeeds with server password', async () => {
+  const res = await adminCall({ action: 'login', password: process.env.ADMIN_PASSWORD });
+  assert.strictEqual(res.statusCode, 200);
+  assert.strictEqual(parse(res).ok, true);
+});
+
+test('admin toggles subscription mode globally', async () => {
+  const off = parse(await adminCall({ action: 'set', subscriptionMode: false, password: process.env.ADMIN_PASSWORD }));
+  assert.strictEqual(off.subscriptionMode, false);
+  assert.deepStrictEqual(parse(await call('settings')), { subscriptionMode: false });
+
+  const on = parse(await adminCall({ action: 'set', subscriptionMode: true, password: process.env.ADMIN_PASSWORD }));
+  assert.strictEqual(on.subscriptionMode, true);
+  assert.deepStrictEqual(parse(await call('settings')), { subscriptionMode: true });
+});
+
+test('admin set rejects bad payload and unauthenticated requests', async () => {
+  assert.strictEqual((await adminCall({ action: 'set', subscriptionMode: 'no', password: process.env.ADMIN_PASSWORD })).statusCode, 400);
+  assert.strictEqual((await adminCall({ action: 'set', subscriptionMode: false, password: 'nope' })).statusCode, 403);
+  assert.deepStrictEqual(parse(await call('settings')), { subscriptionMode: true });
+});
+
+test('admin changes password and old password stops working', async () => {
+  const next = 'new-owner-password-456';
+  assert.strictEqual((await adminCall({ action: 'password', password: process.env.ADMIN_PASSWORD, newPassword: 'short' })).statusCode, 400);
+  assert.strictEqual((await adminCall({ action: 'password', password: process.env.ADMIN_PASSWORD, newPassword: next })).statusCode, 200);
+  assert.strictEqual((await adminCall({ action: 'login', password: process.env.ADMIN_PASSWORD })).statusCode, 403);
+  assert.strictEqual((await adminCall({ action: 'login', password: next })).statusCode, 200);
 });

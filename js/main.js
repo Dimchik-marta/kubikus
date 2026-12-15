@@ -11,9 +11,9 @@ import {
   saveSlot, loadSlot, deleteSlot, exportModel, importModel, addBricksBatch,
 } from './store.js';
 import {
-  config, loadConfig, resolveAccess, setLocalSubMode, activatePlan, extendTrial, resetTrial,
-  verifyAdmin, setAdminPassword, generateCode, redeemCode, orderCode, formatLeft,
-  subscriptionModeOn, DEFAULT_ADMIN_PASSWORD,
+  config, loadConfig, loadGlobalSettings, resolveAccess, activatePlan, extendTrial, resetTrial,
+  adminLogin, adminSetSubscriptionMode, adminChangePassword, generateCode, redeemCode, orderCode, formatLeft,
+  subscriptionModeOn,
   payments, paymentsReady, createOrder, fetchOrder, lastOrder,
 } from './access.js';
 import { Studio } from './engine.js';
@@ -33,6 +33,8 @@ let palette = { counts: {}, total: 0 };
 let activeGroup = state.settings.group || 'bricks';
 let selectedType = state.settings.type || null;
 let adminAuthed = false;
+let adminPassword = '';
+let lastSettingsCheck = 0;
 let galleryOpen = false;
 
 /* --------------------------------------------------------------- доступ */
@@ -60,6 +62,7 @@ function usedTotal() {
 
 async function init() {
   await loadConfig();
+  lastSettingsCheck = Date.now();
   sound.setEnabled(!!state.settings.sound);
   refreshAccess();
   if (!state.user.firstSeen) state.user.firstSeen = Date.now();
@@ -585,8 +588,12 @@ function updateSoundGrid() {
   $('#btnGrid').classList.toggle('off', !state.settings.grid);
 }
 
-function tickAccess() {
+async function tickAccess() {
   const prev = access?.mode;
+  if (Date.now() - lastSettingsCheck >= 60000) {
+    lastSettingsCheck = Date.now();
+    await loadGlobalSettings();
+  }
   refreshAccess();
   renderPalette();
   renderFieldButtons();
@@ -1178,7 +1185,7 @@ function openAdmin() {
     size: 'small',
     body: `
       <div class="field"><label>Пароль</label><input id="admLogin" class="input" type="password" placeholder="••••••••" autocomplete="current-password"></div>
-      <p class="note">Пароль по умолчанию: <b>${DEFAULT_ADMIN_PASSWORD}</b>. Смените его после первого входа.</p>
+      <p class="note">Пароль проверяется на сервере и действует с любого устройства.</p>
     `,
     actions: [{ label: 'Войти', kind: 'primary', onClick: tryLogin }],
     onMount: (bodyEl) => {
@@ -1190,14 +1197,28 @@ function openAdmin() {
   });
   async function tryLogin() {
     const input = document.querySelector('#admLogin');
-    const ok = await verifyAdmin(input?.value || '');
-    if (!ok) {
-      toast('Неверный пароль', 'bad', 'error');
+    const pwd = input?.value || '';
+    if (!pwd) {
+      toast('Введите пароль', 'bad');
+      return;
+    }
+    try {
+      await adminLogin(pwd);
+    } catch (err) {
+      if (err.code === 'bad-password') toast('Неверный пароль', 'bad', 'error');
+      else toast('Сервер админки недоступен или не настроен', 'bad', 'error');
       sound.error();
       return;
     }
+    adminPassword = pwd;
     adminAuthed = true;
     sound.success();
+    refreshAccess();
+    renderPalette();
+    renderFieldButtons();
+    updatePlanBadge();
+    updateLock();
+    updateStats();
     renderAdmin();
   }
 }
@@ -1205,15 +1226,6 @@ function openAdmin() {
 function renderAdmin() {
   const planOptions = PLAN_ORDER.map((id) => `<option value="${id}">${PLANS[id].name} — ${config.plans[id].price} ₽</option>`).join('');
   const trialLeft = access.mode === 'trial' ? formatLeft(access.daysLeft) : 'не активен';
-  const localMode = state.admin.localSubMode;
-  const globalLink = (() => {
-    const host = location.hostname;
-    if (!host.endsWith('github.io')) return null;
-    const owner = host.split('.')[0];
-    const repo = location.pathname.split('/').filter(Boolean)[0];
-    if (!owner || !repo) return null;
-    return `https://github.com/${owner}/${repo}/blob/main/game-config.json`;
-  })();
   const body = `
     <div class="switch-row">
       <div class="txt">
@@ -1223,12 +1235,10 @@ function renderAdmin() {
       <label class="switch"><input type="checkbox" id="subToggle" ${subscriptionModeOn() ? 'checked' : ''}><span class="track"></span></label>
     </div>
     <div class="note">
-      Настройка действует на этом устройстве. Для всех игроков задайте <b>subscriptionMode</b> в файле <b>game-config.json</b>${globalLink ? ` (<a href="${globalLink}" target="_blank" rel="noopener" style="color:#9dc0ff">открыть на GitHub</a>)` : ''}.
-      ${localMode === null ? 'Сейчас используется значение из конфига.' : 'Сейчас задано локальное переопределение.'}
-      <div style="margin-top:8px"><button class="btn sm ghost" id="admSubReset">Вернуть значение из конфига</button></div>
+      Переключатель действует на всех игроков сразу: значение хранится на сервере и подгружается у каждого при входе в игру.
     </div>
 
-    <div class="section-title">Доступ и тарифы</div>
+    <div class="section-title">Доступ и тарифы на этом устройстве</div>
     <p class="note">Пробный период на этом устройстве: <b>${trialLeft}</b>. Сейчас: <b>${access.label}</b>.</p>
     <div class="row">
       <div class="field grow"><label>Тариф</label><select id="admPlan" class="select">${planOptions}</select></div>
@@ -1244,7 +1254,7 @@ function renderAdmin() {
 
     <div class="section-title">Администратор</div>
     <div class="row">
-      <div class="field grow"><label>Новый пароль</label><input id="admPass" class="input" type="password" placeholder="не короче 6 символов" autocomplete="new-password"></div>
+      <div class="field grow"><label>Новый пароль</label><input id="admPass" class="input" type="password" placeholder="не короче 8 символов" autocomplete="new-password"></div>
       <button class="btn" id="admPassBtn">Сменить пароль</button>
     </div>
     <div class="row">
@@ -1259,27 +1269,31 @@ function renderAdmin() {
     body,
     size: '',
     onMount: (bodyEl) => {
-      bodyEl.querySelector('#subToggle').addEventListener('change', (e) => {
-        setLocalSubMode(e.target.checked);
-        sound.click();
-        refreshAccess();
-        renderPalette();
-        renderFieldButtons();
-        updatePlanBadge();
-        updateLock();
-        updateStats();
-        toast(e.target.checked ? 'Режим подписки включён' : 'Режим подписки выключен — всё открыто', 'good', 'lock');
-      });
-      bodyEl.querySelector('#admSubReset').addEventListener('click', () => {
-        setLocalSubMode(null);
-        refreshAccess();
-        renderPalette();
-        renderFieldButtons();
-        updatePlanBadge();
-        updateLock();
-        updateStats();
-        renderAdmin();
-        toast('Используется значение из game-config.json', 'info');
+      bodyEl.querySelector('#subToggle').addEventListener('change', async (e) => {
+        const want = e.target.checked;
+        e.target.disabled = true;
+        try {
+          await adminSetSubscriptionMode(want, adminPassword);
+          sound.click();
+          refreshAccess();
+          renderPalette();
+          renderFieldButtons();
+          updatePlanBadge();
+          updateLock();
+          updateStats();
+          toast(want ? 'Режим подписки включён для всех игроков' : 'Режим подписки выключен для всех — всё открыто', 'good', 'lock');
+        } catch (err) {
+          e.target.checked = !want;
+          if (err.code === 'bad-password') {
+            adminAuthed = false;
+            adminPassword = '';
+            toast('Сессия администратора истекла — войдите заново', 'bad', 'error');
+          } else {
+            toast('Не удалось сохранить настройку', 'bad', 'error');
+          }
+        } finally {
+          e.target.disabled = false;
+        }
       });
       const days = () => Math.max(1, Math.min(365, Number(bodyEl.querySelector('#admDays').value) || 7));
       bodyEl.querySelector('#admActivate').addEventListener('click', () => {
@@ -1326,11 +1340,23 @@ function renderAdmin() {
       });
       bodyEl.querySelector('#admPassBtn').addEventListener('click', async () => {
         const v = bodyEl.querySelector('#admPass').value;
-        if (v.length < 6) {
-          toast('Пароль должен быть не короче 6 символов', 'bad');
+        if (v.length < 8) {
+          toast('Пароль должен быть не короче 8 символов', 'bad');
           return;
         }
-        await setAdminPassword(v);
+        try {
+          await adminChangePassword(adminPassword, v);
+        } catch (err) {
+          if (err.code === 'bad-password') {
+            adminAuthed = false;
+            adminPassword = '';
+            toast('Сессия администратора истекла — войдите заново', 'bad', 'error');
+          } else {
+            toast('Не удалось изменить пароль', 'bad', 'error');
+          }
+          return;
+        }
+        adminPassword = v;
         toast('Пароль администратора изменён', 'good', 'check');
         bodyEl.querySelector('#admPass').value = '';
       });

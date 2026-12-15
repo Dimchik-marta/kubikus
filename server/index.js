@@ -13,6 +13,8 @@ const ORDER_TTL_MS = 24 * 60 * 60 * 1000;
 const PLAN_LETTER = { basic: 'S', pro: 'M', max: 'A' };
 const DEFAULT_PRICES = { basic: 50, pro: 100, max: 150 };
 const QUICKPAY_URL = 'https://yoomoney.ru/quickpay/confirm.xml';
+const SUBSCRIPTION_MODE_KEY = 'subscriptionMode';
+const ADMIN_PASSWORD_HASH_KEY = 'adminPasswordHash';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -183,6 +185,76 @@ async function status(query) {
   return json(200, { status: 'pending', plan: order.plan, days: Number(order.days) });
 }
 
+function safeEqual(a, b) {
+  const ha = crypto.createHash('sha256').update(String(a)).digest();
+  const hb = crypto.createHash('sha256').update(String(b)).digest();
+  return crypto.timingSafeEqual(ha, hb);
+}
+
+function hashPassword(password) {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const hash = crypto.scryptSync(String(password), salt, 32).toString('hex');
+  return `scrypt$${salt}$${hash}`;
+}
+
+function verifyPasswordHash(password, stored) {
+  const parts = String(stored || '').split('$');
+  if (parts.length !== 3 || parts[0] !== 'scrypt') return false;
+  const expected = Buffer.from(parts[2], 'hex');
+  const actual = crypto.scryptSync(String(password), parts[1], 32);
+  return actual.length === expected.length && crypto.timingSafeEqual(actual, expected);
+}
+
+function subscriptionValue(raw) {
+  if (raw === '1') return true;
+  if (raw === '0') return false;
+  return null;
+}
+
+async function settings() {
+  const raw = await buildStore().getSetting(SUBSCRIPTION_MODE_KEY);
+  return json(200, { subscriptionMode: subscriptionValue(raw) });
+}
+
+async function admin(event) {
+  let payload;
+  try {
+    payload = JSON.parse(rawBody(event) || '{}');
+  } catch (_) {
+    return json(400, { error: 'bad-json' });
+  }
+
+  const db = buildStore();
+  const storedHash = await db.getSetting(ADMIN_PASSWORD_HASH_KEY);
+  const envPassword = env('ADMIN_PASSWORD');
+  if (!storedHash && !envPassword) return json(500, { error: 'admin-not-configured' });
+
+  const password = String(payload.password || '');
+  const valid = password && (storedHash ? verifyPasswordHash(password, storedHash) : safeEqual(password, envPassword));
+  if (!valid) {
+    await new Promise((resolve) => setTimeout(resolve, 350));
+    return json(403, { error: 'bad-password' });
+  }
+
+  const action = String(payload.action || 'login').toLowerCase();
+  if (action === 'login') {
+    const raw = await db.getSetting(SUBSCRIPTION_MODE_KEY);
+    return json(200, { ok: true, subscriptionMode: subscriptionValue(raw) });
+  }
+  if (action === 'set') {
+    if (typeof payload.subscriptionMode !== 'boolean') return json(400, { error: 'bad-settings' });
+    await db.setSetting(SUBSCRIPTION_MODE_KEY, payload.subscriptionMode ? '1' : '0');
+    return json(200, { ok: true, subscriptionMode: payload.subscriptionMode });
+  }
+  if (action === 'password') {
+    const next = String(payload.newPassword || '');
+    if (next.length < 8 || next.length > 128) return json(400, { error: 'bad-password-length' });
+    await db.setSetting(ADMIN_PASSWORD_HASH_KEY, hashPassword(next));
+    return json(200, { ok: true });
+  }
+  return json(400, { error: 'bad-admin-action' });
+}
+
 exports.handler = async (event = {}) => {
   const method = String(event.httpMethod || 'GET').toUpperCase();
   const query = event.queryStringParameters || {};
@@ -193,6 +265,8 @@ exports.handler = async (event = {}) => {
     if (action === 'checkout' && method === 'POST') return await checkout(event);
     if (action === 'status') return await status(query);
     if (action === 'notify' && method === 'POST') return await notify(query, event);
+    if (action === 'settings') return await settings();
+    if (action === 'admin' && method === 'POST') return await admin(event);
     if (action === 'health') return json(200, { ok: true });
     return json(404, { error: 'not-found' });
   } catch (err) {
@@ -206,3 +280,5 @@ exports.signatureValid = signatureValid;
 exports.checkout = checkout;
 exports.notify = notify;
 exports.status = status;
+exports.settings = settings;
+exports.admin = admin;

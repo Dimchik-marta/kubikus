@@ -15,11 +15,19 @@ function fileStore(dir) {
   const ordersDir = path.join(dir, 'orders');
   fs.mkdirSync(ordersDir, { recursive: true });
   const fileOf = (label) => path.join(ordersDir, `${label}.json`);
+  const settingsFile = path.join(dir, 'settings.json');
   const read = (label) => {
     try {
       return JSON.parse(fs.readFileSync(fileOf(label), 'utf8'));
     } catch (_) {
       return null;
+    }
+  };
+  const readSettings = () => {
+    try {
+      return JSON.parse(fs.readFileSync(settingsFile, 'utf8')) || {};
+    } catch (_) {
+      return {};
     }
   };
   return {
@@ -37,6 +45,15 @@ function fileStore(dir) {
       const next = { ...order, status: 'paid', code, op_id: opId, paid_at: Date.now() };
       fs.writeFileSync(fileOf(label), JSON.stringify(next));
       return next;
+    },
+    async getSetting(key) {
+      const value = readSettings()[key];
+      return typeof value === 'string' ? value : null;
+    },
+    async setSetting(key, value) {
+      const all = readSettings();
+      all[key] = String(value);
+      fs.writeFileSync(settingsFile, JSON.stringify(all));
     },
   };
 }
@@ -142,6 +159,23 @@ function ydbStore() {
       const next = { ...order, status: 'paid', code, op_id: opId, paid_at: Date.now() };
       await upsert(next);
       return next;
+    },
+    async getSetting(key) {
+      const db = await ensure();
+      const { resultSets } = await db.tableClient.withSessionRetry((session) => session.executeQuery(
+        'SELECT value FROM settings WHERE key = $key;',
+        { $key: TypedValues.utf8(key) },
+      ));
+      const rows = (resultSets && resultSets[0] && resultSets[0].rows) || [];
+      if (!rows.length) return null;
+      return text((rows[0].items || [])[0]) || null;
+    },
+    async setSetting(key, value) {
+      const db = await ensure();
+      await db.tableClient.withSessionRetry((session) => session.executeQuery(
+        `UPSERT INTO settings (key, value) VALUES ($key, $value);`,
+        { $key: TypedValues.utf8(key), $value: TypedValues.utf8(String(value)) },
+      ));
     },
   };
 }
