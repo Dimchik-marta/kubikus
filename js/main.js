@@ -145,6 +145,8 @@ function syncStudio() {
 
 /* ---------------------------------------------------------------- слова */
 
+const LETTER_CHARS = 'АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ0123456789';
+
 function areaFree(x, z, width, height, occ) {
   for (let dz = 0; dz < height; dz++) {
     for (let dx = 0; dx < width; dx++) {
@@ -219,11 +221,19 @@ function openWords() {
     title: 'Собрать слово',
     subtitle: 'Буквы выкладываются плитками на свободный участок поля. Это бесплатно — буквы не тратят запас деталей.',
     body: `
-      <div class="field"><label>Слово</label><input id="wordInput" class="input" maxlength="24" placeholder="ПРИВЕТ" value=""></div>
+      <div class="field"><label>Слово целиком</label><input id="wordInput" class="input" maxlength="24" placeholder="ПРИВЕТ" value=""></div>
       <div class="row" style="margin-top:12px">
         <button class="btn primary" id="wordPlace">Поставить на поле</button>
         <button class="btn gold" id="wordManual">Выложить вручную</button>
         <button class="btn ghost" id="wordErase">Убрать все буквы</button>
+      </div>
+      <div class="field" style="margin-top:16px">
+        <label>Или соберите слово из букв — нажимайте по буквам</label>
+        <div id="letterPick" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(36px,1fr));gap:6px">
+          ${[...LETTER_CHARS].map((c) => `<button class="btn ghost" data-letter="${c}" style="padding:6px 0;font-weight:700">${c}</button>`).join('')}
+          <button class="btn ghost" data-letter=" " style="padding:6px 0;font-weight:700">Пробел</button>
+          <button class="btn ghost" id="letterBack" style="padding:6px 0;font-weight:700">⌫</button>
+        </div>
       </div>
       <p style="margin-top:14px;font-size:12px;color:var(--muted-2)">
         Подсказка: включите вид «Сверху», чтобы читать слово как на плакате. Буквы можно перекрашивать и удалять как обычные детали.
@@ -242,6 +252,17 @@ function openWords() {
       body.querySelector('#wordManual').addEventListener('click', () => {
         closeModal();
         prepareManualLetters();
+      });
+      body.querySelector('#letterPick').addEventListener('click', (e) => {
+        if (e.target.closest('#letterBack')) {
+          input.value = [...input.value].slice(0, -1).join('');
+          input.focus();
+          return;
+        }
+        const btn = e.target.closest('[data-letter]');
+        if (!btn) return;
+        input.value = ([...input.value].slice(0, 24).join('') + btn.dataset.letter);
+        input.focus();
       });
       body.querySelector('#wordErase').addEventListener('click', () => {
         const letters = state.model.bricks.filter((b) => String(b.type).startsWith('ltr:'));
